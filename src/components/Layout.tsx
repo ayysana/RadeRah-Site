@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useStore } from "../lib/store";
 import { money } from "../lib/data";
@@ -14,8 +14,35 @@ const NAV = [
 
 function ScrollToTop() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior }), [pathname]);
+  /* قبل از paintِ صفحهٔ جدید، اسکرول را ریست کن تا صفحهٔ تازه همیشه از بالا دیده شود */
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
   return null;
+}
+
+/* اگر صفحه‌ای هنگام ناوبری خطا داد، به‌جای صفحهٔ سفید، پیام خطا نشان بده */
+class ErrorBoundary extends Component<{ children: ReactNode }, { err: boolean }> {
+  state = { err: false };
+  static getDerivedStateFromError() {
+    return { err: true };
+  }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 pt-16 text-center">
+          <p className="font-display text-3xl text-slate-100">یک مشکل پیش‌آمده! 🛠️</p>
+          <p className="max-w-md text-sm leading-7 text-slate-400">
+            صفحهٔ درخواستی درست بارگذاری نشد. با دکمهٔ زیر دوباره تلاش کن؛ اگر تکرار شد، از بخش ارتباط با ما به ما خبر بده.
+          </p>
+          <button onClick={() => window.location.reload()} className="btn-saff">
+            بارگذاری دوبارهٔ صفحه
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function Nav() {
@@ -230,14 +257,26 @@ function ToastHost() {
   );
 }
 
-export default function Layout({ children }: { children: ReactNode }) {
+/* پوستهٔ مشترک: با هر تغییر مسیر، محتوا کامل از نو سوار می‌شود (رفع ماندن صفحهٔ قبل) */
+function Shell({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
   return (
     <div className="noise min-h-screen bg-ink">
       <ScrollToTop />
+      <div key={pathname} className="page-in">
+        <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
+      </div>
+    </div>
+  );
+}
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return (
+    <Shell>
       <Nav />
       <main>{children}</main>
       <Footer />
       <ToastHost />
-    </div>
+    </Shell>
   );
 }

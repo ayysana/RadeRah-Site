@@ -86,17 +86,37 @@ export function Reveal({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let done = false;
+    const show = () => {
+      if (!done) {
+        done = true;
+        el.classList.add("on");
+      }
+    };
+    /* اگر مرورگر IntersectionObserver نداشت، بلافاصله نمایش بده */
+    if (typeof IntersectionObserver === "undefined") {
+      show();
+      return;
+    }
     const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting) {
-          el.classList.add("on");
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          show();
           io.disconnect();
         }
       },
-      { threshold: 0.12 },
+      { threshold: 0, rootMargin: "0px 0px -6% 0px" },
     );
     io.observe(el);
-    return () => io.disconnect();
+    /* failsafe: تحت هیچ شرایطی محتوا نامرئی نماند */
+    const t = window.setTimeout(() => {
+      show();
+      io.disconnect();
+    }, 1400);
+    return () => {
+      window.clearTimeout(t);
+      io.disconnect();
+    };
   }, []);
   return (
     <div ref={ref} className={`reveal ${className}`} style={{ transitionDelay: `${delay}ms` }}>

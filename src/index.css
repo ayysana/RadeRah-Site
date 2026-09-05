@@ -17,9 +17,6 @@
 }
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
   body {
     @apply bg-ink text-slate-200 font-sans antialiased;
     text-align: right;
@@ -87,6 +84,21 @@
 .dotgrid-light {
   background-image: radial-gradient(rgba(18, 58, 66, 0.12) 1px, transparent 1.5px);
   background-size: 24px 24px;
+}
+
+/* ---------- page enter ---------- */
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-in {
+  animation: pageIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* ---------- scroll reveal ---------- */
