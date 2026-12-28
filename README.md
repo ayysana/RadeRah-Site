@@ -79,7 +79,8 @@ All commands run from the repository root:
 | `pnpm build` | Production build of the website |
 | `pnpm build:api` | Production build of the API |
 | `pnpm typecheck` | TypeScript checks (website) |
-| `pnpm test:e2e` | API e2e tests (vitest) |
+| `pnpm test` | Unit tests — API (vitest) |
+| `pnpm test:e2e` | API e2e tests against a real PostgreSQL (auth, sessions, server smoke) |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the local PostgreSQL container |
 | `pnpm db:generate` | Regenerate the Prisma client after schema changes |
 | `pnpm db:migrate` | Create/apply a development migration |
@@ -110,15 +111,58 @@ Files are git-ignored; only `*.env.example` templates are committed.
 | `apps/api/.env` | API runtime | `NODE_ENV`, `PORT`, `DATABASE_URL`, `APP_SECRET`, `OTP_DELIVERY`, `SESSION_TTL_HOURS`, `CORS_ORIGIN` |
 
 The API validates its environment at boot and refuses to start on invalid
-configuration (fail fast). The website does not use environment variables.
+configuration (fail fast) — including a missing/short `APP_SECRET` and a
+`console` OTP delivery in production. The website does not use environment
+variables.
+
+## Authentication (Phase 1)
+
+- **Students** sign in with a one-time password sent to their Iranian
+  mobile number (any `+98`/`09xx`/Persian-digit format is normalized to
+  `98XXXXXXXXXX`). OTP codes are 6 digits, valid **5 minutes**, single-use,
+  hashed (HMAC-SHA256 keyed with `APP_SECRET` — raw codes are never stored),
+  capped at 5 wrong attempts, and rate-limited per phone (60 s cooldown,
+  5/hour) and per IP (30/hour).
+- **Staff** (editor/admin/superadmin) sign in with an email + Argon2id
+  password plus a TOTP second factor (any authenticator app). Ten one-time
+  recovery codes are issued when TOTP is enabled; each works once and
+  disables the lost factor. Five failed passwords lock the account for
+  15 minutes.
+- **Sessions** are server-side: 256-bit random tokens delivered as HttpOnly
+  (+ `Secure` in production) cookies; only their SHA-256 hash is stored.
+  Sessions expire and can be revoked individually or all-at-once.
+- **Security**: Origin validation + double-submit CSRF tokens on every
+  state-changing request, server-side RBAC (STUDENT < EDITOR < ADMIN <
+  SUPERADMIN), and an append-only audit log of security events.
+
+### Creating the first staff account
+
+```bash
+cd apps/api
+node dist/scripts/create-admin.js --email ops@raderah.ir --role superadmin --name "Ops"
+# prints the generated password, TOTP secret and recovery codes ONCE —
+# store them in a password manager immediately
+```
+
+The CLI also rotates credentials of an existing administrator (and revokes
+their sessions) when re-run with the same email.
+
+### Enrollment flows in the UI
+
+- `/login` → tab **دانشجو**: phone → OTP code → dashboard (auto-registers
+  first-time phones; the name is captured on `/signup`).
+- `/login` → tab **کارکنان**: email + password → TOTP prompt when enabled →
+  admin panel. The recovery-code path is offered on the same form.
+- `RequireAuth` guards `/dashboard` and `/admin` (admin-only); expired
+  sessions surface a toast and return the user to the login page.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push/PR:
 
-- **web**: install → typecheck → production build
-- **api**: install → Prisma generate → lint → typecheck → unit tests → e2e
-  tests → production build
+- **web**: install → typecheck → unit tests → production build
+- **api**: install → Prisma generate → lint → typecheck → unit tests →
+  production build → e2e tests against a real PostgreSQL 18 service
 - **db**: PostgreSQL 18 service → `prisma migrate deploy` → schema drift
   check (deployed database vs `schema.prisma`)
 - **compose**: `docker compose up -d --wait` verifies the local stack boots
