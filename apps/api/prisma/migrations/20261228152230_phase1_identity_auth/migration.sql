@@ -2,8 +2,8 @@
 -- This migration adds more than one value to an enum.
 -- With PostgreSQL versions 11 and earlier, this is not possible
 -- in a single migration. This can be worked around by creating
--- multiple migrations, each migration adding only one value to the
--- enum.
+-- multiple migrations, each migration adding only one value to
+-- the enum.
 
 
 ALTER TYPE "Role" ADD VALUE 'EDITOR';
@@ -11,16 +11,16 @@ ALTER TYPE "Role" ADD VALUE 'SUPERADMIN';
 
 -- AlterTable
 ALTER TABLE "users" ADD COLUMN     "failedLoginAttempts" INTEGER NOT NULL DEFAULT 0,
-ADD COLUMN "lastLoginAt" TIMESTAMP(3),
-ADD COLUMN "lockedUntil" TIMESTAMP(3),
-ADD COLUMN "otpAttempts" INTEGER NOT NULL DEFAULT 0,
-ADD COLUMN "otpCodeHash" TEXT,
-ADD COLUMN "otpExpiresAt" TIMESTAMP(3),
-ADD COLUMN "otpLastRequestedAt" TIMESTAMP(3),
-ADD COLUMN "otpRequestCount" INTEGER NOT NULL DEFAULT 0,
-ADD COLUMN "totpEnabled" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN "totpLastUsedCounter" BIGINT,
-ADD COLUMN "totpSecretEnc" TEXT;
+ADD COLUMN     "lastLoginAt" TIMESTAMP(3),
+ADD COLUMN     "lockedUntil" TIMESTAMP(3),
+ADD COLUMN     "otpAttempts" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "otpCodeHash" TEXT,
+ADD COLUMN     "otpExpiresAt" TIMESTAMP(3),
+ADD COLUMN     "otpLastRequestedAt" TIMESTAMP(3),
+ADD COLUMN     "otpRequestCount" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "totpEnabled" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "totpLastUsedCounter" BIGINT,
+ADD COLUMN     "totpSecretEnc" TEXT;
 
 -- CreateTable
 CREATE TABLE "otp_requests" (
