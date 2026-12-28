@@ -1,0 +1,123 @@
+/* ================= کلاینت API احراز هویت ================= */
+
+/**
+ * Thin fetch wrapper for the RadeRah API.
+ *
+ * - Same-origin by default: the dev server proxies /api to the API, and
+ *   production serves both under one origin (credentials included).
+ * - Session cookie rides along automatically; mutations additionally send
+ *   the double-submit CSRF token mirrored from the raderah_csrf cookie.
+ * - 401 publishes a session-expired event so the store can drop the
+ *   identity without throwing on every call site.
+ */
+
+const BASE = "/api/v1";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public details?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+function csrfToken(): string | null {
+  const match = document.cookie
+    .split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith("raderah_csrf="));
+  return match ? decodeURIComponent(match.split("=").slice(1).join("=")) : null;
+}
+
+export const SESSION_EXPIRED_EVENT = "raderah:session-expired";
+
+async function request<T>(
+  path: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const method = options.method ?? "GET";
+  const headers: Record<string, string> = {
+    "X-Requested-With": "XMLHttpRequest",
+  };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") {
+    // Origin is a browser-controlled header — it is attached automatically.
+    const token = csrfToken();
+    if (token) headers["X-CSRF-Token"] = token;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      credentials: "include",
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new ApiError(0, "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کن.");
+  }
+
+  if (res.status === 401 && !path.startsWith("/auth/otp/") && !path.startsWith("/auth/admin") && !path.startsWith("/auth/mfa/recover")) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+
+  if (!res.ok) {
+    const message =
+      (data && (data.message as string | undefined)) ||
+      (res.status === 429 ? "درخواست‌های بیش از حد؛ کمی بعد تلاش کن." : "خطایی پیش آمد؛ دوباره تلاش کن.");
+    throw new ApiError(res.status, message, data ?? undefined);
+  }
+  return data as T;
+}
+
+/* ---------------------------- انواع عمومی ---------------------------- */
+
+export type ApiRole = "STUDENT" | "EDITOR" | "ADMIN" | "SUPERADMIN";
+
+export interface PublicUser {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  role: ApiRole;
+  totpEnabled: boolean;
+  createdAt: string;
+}
+
+/* ------------------------------ فراخوانی‌ها ------------------------------ */
+
+export const api = {
+  me: () => request<{ user: PublicUser }>("/auth/me"),
+
+  requestOtp: (phone: string) =>
+    request<{ resendAfterMs: number }>("/auth/otp/request", {
+      method: "POST",
+      body: { phone },
+    }),
+
+  verifyOtp: (phone: string, code: string, name?: string) =>
+    request<{ user: PublicUser }>("/auth/otp/verify", {
+      method: "POST",
+      body: { phone, code, name },
+    }),
+
+  adminLogin: (email: string, password: string, totpCode?: string) =>
+    request<{ user: PublicUser }>("/auth/admin/login", {
+      method: "POST",
+      body: { email, password, totpCode },
+    }),
+
+  mfaRecover: (email: string, recoveryCode: string) =>
+    request<{ user: PublicUser }>("/auth/mfa/recover", {
+      method: "POST",
+      body: { email, recoveryCode },
+    }),
+
+  logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
+};
