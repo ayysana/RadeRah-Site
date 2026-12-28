@@ -103,6 +103,41 @@ export class AuthService {
     return user.failedLoginAttempts;
   }
 
+  /** Updates the authenticated user's display name and e-mail. */
+  async updateProfile(
+    userId: string,
+    dto: { name?: string; email?: string },
+  ): Promise<PublicProfile> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    const data: {
+      firstName?: string | null;
+      lastName?: string | null;
+      email?: string;
+    } = {};
+    if (dto.name !== undefined) {
+      const parts = dto.name.trim().split(/\s+/).filter(Boolean);
+      data.firstName = parts[0] ?? null;
+      data.lastName = parts.slice(1).join(' ') || null;
+    }
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase();
+      if (email !== user.email) {
+        const existing = await this.prisma.user.findUnique({ where: { email } });
+        if (existing) {
+          throw new ConflictException('این ایمیل قبلاً برای حساب دیگری ثبت شده است.');
+        }
+        data.email = email;
+      }
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data,
+    });
+    return toProfile(updated);
+  }
+
   /* ------------------------------ students ------------------------------ */
 
   /** Issues an OTP for the (raw) phone; creates the student record if new. */

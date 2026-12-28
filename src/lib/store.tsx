@@ -161,7 +161,7 @@ interface Ctx {
   logout: () => Promise<void>;
 
   /* داده‌های نمایشی محلی (تا فازهای بعدی) */
-  setProfile: (name: string, email: string) => void;
+  setProfile: (name: string, email: string) => Promise<void>;
   addFunds: (amount: number) => void;
   enroll: (courseId: string) => boolean;
   registerSeminar: (id: string) => boolean;
@@ -346,9 +346,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch { /* نشست از قبل باطل است — مشکلی نیست */ }
     },
 
-    setProfile: (name, email) => {
-      if (user) patchUser(user.id, (u) => ({ ...u, name, email }));
-      toast("پروفایل به‌روزرسانی شد.");
+    setProfile: async (name, email) => {
+      try {
+        const { user: au } = await api.updateProfile({ name, email });
+        setApiUser(au);
+        if (user) patchUser(user.id, (u) => ({ ...u, name: au.name ?? name, email: au.email ?? email }));
+        toast("پروفایل به‌روزرسانی شد.");
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "به‌روزرسانی پروفایل ناموفق بود.", "err");
+        throw e;
+      }
     },
 
     addFunds: (amount) => {

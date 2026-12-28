@@ -24,6 +24,7 @@ import { SessionService } from './session.service.js';
       inject: [ConfigService],
     },
   ],
+  exports: [SessionService],
 })
 export class AuthModule {}
 

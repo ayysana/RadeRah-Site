@@ -6,6 +6,7 @@ import Home from "./pages/Home";
 import Konkur from "./pages/Konkur";
 import { SeminarDetail, Seminars } from "./pages/Seminars";
 import { CourseDetail, Courses } from "./pages/Courses";
+import Learn from "./pages/Learn";
 import Contact from "./pages/Contact";
 import { Login, Signup } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
@@ -41,6 +42,22 @@ export default function App() {
             <Route path="/seminars/:id" element={<SeminarDetail />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:id" element={<CourseDetail />} />
+            <Route
+              path="/learn/:slug"
+              element={
+                <RequireAuth>
+                  <Learn />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/learn/:slug/:lessonId"
+              element={
+                <RequireAuth>
+                  <Learn />
+                </RequireAuth>
+              }
+            />
             <Route path="/contact" element={<Contact />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />

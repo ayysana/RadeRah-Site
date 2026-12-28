@@ -1,15 +1,11 @@
-// RadeRah database schema — Phase 1: identity & authentication.
+// RadeRah database schema.
 //
-// Phase 0 baseline (users, audit_logs) extended with:
-// - roles: STUDENT / EDITOR / ADMIN / SUPERADMIN (hierarchical RBAC)
-// - normalized unique phone numbers (98XXXXXXXXXX)
-// - student OTP login (hashed codes, expiry, attempt + rate-limit counters)
-// - administrator credentials (Argon2id password hash, TOTP secret with
-//   use counters, recovery-code hashes)
-// - server-side sessions (SHA-256 token hashes only, never raw tokens)
+// Phase 0/1: identity & authentication (users, sessions, OTP, TOTP, audit).
+// Phase 2: course catalog, categories, sections, lessons, enrollments,
+//          lesson progress and course reviews.
 //
-// Content (articles, files, courses, enrollments), video metadata and
-// payment records belong to later phases and are intentionally absent.
+// Later phases add SpotPlayer licenses, educational content, payments,
+// notifications and system settings.
 
 generator client {
   provider = "prisma-client"
@@ -30,6 +26,24 @@ enum Role {
 enum UserStatus {
   ACTIVE
   DISABLED
+}
+
+enum CourseField {
+  EXP
+  MATH
+  HUM
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
 }
 
 model User {
@@ -71,6 +85,13 @@ model User {
   recoveryCodes  RecoveryCode[]
   otpRequests    OtpRequest[]
   auditLogs      AuditLog[]
+
+  // --- Phase 2: learning ---
+  enrollments    Enrollment[]
+  lessonProgress LessonProgress[]
+  reviews        Review[]
+  createdCourses Course[]         @relation("CourseAuthor")
+  instructor     Instructor?
 
   @@index([role])
   @@map("users")
@@ -144,4 +165,171 @@ model AuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ============================ Phase 2: catalog ============================
+
+// Hierarchical course categories (parentId null = top-level category).
+model Category {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  name        String
+  description String?
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  children    Category[] @relation("CategoryTree")
+  order       Int        @default(0)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  courses Course[]
+
+  @@index([parentId])
+  @@index([isActive, order])
+  @@map("categories")
+}
+
+model Instructor {
+  id        String   @id @default(cuid())
+  name      String
+  bio       String?
+  avatarUrl String?
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  courses Course[]
+
+  @@map("instructors")
+}
+
+model Course {
+  id             String       @id @default(cuid())
+  slug           String       @unique
+  title          String
+  subtitle       String?
+  description    String
+  field          CourseField
+  categoryId     String?
+  category       Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  instructorId   String?
+  instructor     Instructor?  @relation(fields: [instructorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  teacherName    String?
+  price          Int          @default(0)
+  compareAtPrice Int?
+  durationHours  Int          @default(0)
+  status         CourseStatus @default(DRAFT)
+  featured       Boolean      @default(false)
+  coverImageUrl  String?
+  createdById    String?
+  createdBy      User?        @relation("CourseAuthor", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  publishedAt    DateTime?
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  sections    CourseSection[]
+  lessons     Lesson[]
+  enrollments Enrollment[]
+  reviews     Review[]
+
+  @@index([status, field])
+  @@index([categoryId])
+  @@index([featured])
+  @@map("courses")
+}
+
+model CourseSection {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  title       String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lessons Lesson[]
+
+  @@index([courseId, order])
+  @@map("course_sections")
+}
+
+model Lesson {
+  id                  String         @id @default(cuid())
+  courseId            String
+  course              Course         @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  sectionId           String?
+  section             CourseSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  title               String
+  description         String?
+  order               Int            @default(0)
+  durationMinutes     Int            @default(0)
+  isFreePreview       Boolean        @default(false)
+  spotplayerLessonKey String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  progress LessonProgress[]
+
+  @@index([courseId, order])
+  @@index([sectionId])
+  @@map("lessons")
+}
+
+model Enrollment {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseId  String
+  course    Course           @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  status    EnrollmentStatus @default(ACTIVE)
+  source    String           @default("PURCHASE")
+  expiresAt DateTime?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  progress LessonProgress[]
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  lessonId     String
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  enrollmentId String
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  completed    Boolean    @default(false)
+  watchedSeconds Int      @default(0)
+  completedAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([userId, lessonId])
+  @@index([enrollmentId])
+  @@map("lesson_progress")
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  rating    Int
+  comment   String
+  approved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, userId])
+  @@index([courseId, approved])
+  @@map("reviews")
 }

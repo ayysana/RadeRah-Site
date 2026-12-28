@@ -33,7 +33,7 @@ function csrfToken(): string | null {
 
 export const SESSION_EXPIRED_EVENT = "raderah:session-expired";
 
-async function request<T>(
+export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
@@ -123,4 +123,7 @@ export const api = {
   mfaEnable: (code: string) => request<{ recoveryCodes: string[] }>("/auth/mfa/totp/enable", { method: "POST", body: { code } }),
 
   logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
+
+  updateProfile: (body: { name?: string; email?: string }) =>
+    request<{ user: PublicUser }>("/auth/me", { method: "PATCH", body }),
 };

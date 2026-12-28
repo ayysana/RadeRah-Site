@@ -3,7 +3,9 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
   COUNSELORS, FIELDS, FIELD_IMG, fa, jDate, money, num, seminarStatus, type FieldId,
 } from "../lib/data";
-import { courseProgress, useStore, type WalletTx } from "../lib/store";
+import { useAsync } from "../lib/hooks";
+import { platform } from "../lib/platform";
+import { useStore, type WalletTx } from "../lib/store";
 import {
   Avatar, IcArrow, IcBook, IcCalendar, IcCard, IcChart, IcCheck, IcHeadset, IcMsg,
   IcOut, IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress, Stars, StatusBadge,
@@ -33,18 +35,19 @@ export default function Dashboard() {
   const [paying, setPaying] = useState(false);
   const [pName, setPName] = useState("");
   const [pEmail, setPEmail] = useState("");
+  const enrollmentsState = useAsync(() => platform.myEnrollments(), []);
 
   if (!user) return <Navigate to="/login" replace />;
   const name = pName || user.name;
   const email = pEmail || user.email;
 
-  const myCourses = state.courses.filter((c) => user.enrolled.includes(c.id));
+  const myCourses = enrollmentsState.data ?? [];
   const mySeminars = state.seminars.filter((s) => user.seminars.includes(s.id));
   const myBookings = state.bookings.filter((b) => b.userId === user.id);
   const myReviews = state.reviews.filter((r) => r.userId === user.id);
   const counselor = COUNSELORS.find((c) => c.id === user.counselorId);
   const nextBooking = myBookings.find((b) => b.status === "accepted" || b.status === "pending");
-  const doneCourses = myCourses.filter((c) => courseProgress(user, c) >= 100);
+  const doneCourses = myCourses.filter((c) => c.progress.percent >= 100);
 
   const pay = () => {
     const val = custom ? parseInt(custom.replace(/[^\d]/g, ""), 10) : amount;
@@ -58,10 +61,12 @@ export default function Dashboard() {
     }, 1300);
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (name.trim().length < 3) { toast("نام کوتاه است.", "err"); return; }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { toast("ایمیل معتبر نیست.", "err"); return; }
-    setProfile(name.trim(), email.trim());
+    try {
+      await setProfile(name.trim(), email.trim());
+    } catch { /* toast در store نمایش داده شد */ }
   };
 
   const stat = (label: string, value: string, accent: string) => (
@@ -138,13 +143,13 @@ export default function Dashboard() {
                 ) : (
                   <div className="space-y-4">
                     {myCourses.slice(0, 3).map((c) => {
-                      const p = courseProgress(user, c);
+                      const p = c.progress.percent;
                       return (
                         <div key={c.id} className="flex items-center gap-4 rounded-lg bg-ink p-4">
-                          <img src={FIELD_IMG[c.field]} alt="" className="h-14 w-20 rounded-lg object-cover" />
+                          <img src={c.course.coverImageUrl || FIELD_IMG[c.course.field]} alt="" className="h-14 w-20 rounded-lg object-cover" />
                           <div className="flex-1">
                             <div className="flex items-center justify-between">
-                              <Link to={`/courses/${c.id}`} className="text-sm font-black text-slate-100 transition hover:text-turq">{c.title}</Link>
+                              <Link to={`/learn/${c.course.slug}`} className="text-sm font-black text-slate-100 transition hover:text-turq">{c.course.title}</Link>
                               <span className={`text-xs font-black ${p >= 100 ? "text-saff" : "text-turq"}`}>{fa(p)}٪</span>
                             </div>
                             <Progress value={p} className="mt-2" />
@@ -205,24 +210,24 @@ export default function Dashboard() {
                 </div>
               ) : (
                 myCourses.map((c) => {
-                  const p = courseProgress(user, c);
-                  const fld = FIELDS.find((x) => x.id === c.field)!;
+                  const p = c.progress.percent;
+                  const fld = FIELDS.find((x) => x.id === c.course.field)!;
                   return (
                     <div key={c.id} className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-ink2/70 p-5 sm:flex-row sm:items-center">
-                      <img src={FIELD_IMG[c.field]} alt="" className="h-24 w-full rounded-lg object-cover sm:w-36" />
+                      <img src={c.course.coverImageUrl || FIELD_IMG[c.course.field]} alt="" className="h-24 w-full rounded-lg object-cover sm:w-36" />
                       <div className="flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-xl text-slate-100">{c.title}</h3>
+                          <h3 className="font-display text-xl text-slate-100">{c.course.title}</h3>
                           <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${fld.id === "exp" ? "bg-coral/12 text-coral" : fld.id === "math" ? "bg-turq/12 text-turq" : "bg-saff/12 text-saff"}`}>{fld.name}</span>
                           {p >= 100 && <span className="rounded-full bg-saff px-2.5 py-0.5 text-[10px] font-black text-ink">🎓 کامل شد</span>}
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">{c.teacher} · {fa(c.hours)} ساعت</p>
+                        <p className="mt-1 text-xs text-slate-500">{c.course.teacherName} · {fa(c.course.durationHours)} ساعت</p>
                         <div className="mt-3 flex items-center gap-3">
                           <Progress value={p} className="flex-1" />
                           <span className="text-xs font-black text-turq">{fa(p)}٪</span>
                         </div>
                       </div>
-                      <Link to={`/courses/${c.id}`} className="btn-turq shrink-0 justify-center !py-2 text-sm">ادامهٔ دوره</Link>
+                      <Link to={`/learn/${c.course.slug}`} className="btn-turq shrink-0 justify-center !py-2 text-sm">ادامهٔ دوره</Link>
                     </div>
                   );
                 })
