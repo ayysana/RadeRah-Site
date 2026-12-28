@@ -1,8 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ApiError, type PublicUser } from "../lib/api";
 import { useStore } from "../lib/store";
 import { IcArrow, IcCheck, IcLogo, IcShield, IcSpark } from "../lib/ui";
 
+/* شِل مشترک ورود/ثبت‌نام — بدون تغییر طراحی */
 function AuthShell({ children, title, sub }: { children: ReactNode; title: string; sub: ReactNode }) {
   return (
     <section className="dotgrid relative flex min-h-screen items-center overflow-hidden px-4 py-28">
@@ -28,26 +30,125 @@ function AuthShell({ children, title, sub }: { children: ReactNode; title: strin
   );
 }
 
-function DemoBtn({ label, onClick }: { label: string; onClick: () => void }) {
+function ErrBanner({ err }: { err: string }) {
+  if (!err) return null;
+  return <p className="rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm font-bold text-coral">{err}</p>;
+}
+
+function SubmitBtn({ busy, children }: { busy: boolean; children: ReactNode }) {
   return (
-    <button onClick={onClick} className="cursor-pointer rounded-lg border border-dashed border-slate-600 px-3 py-1.5 text-[11px] font-bold text-slate-400 transition hover:border-saff hover:text-saff">
-      {label}
+    <button type="submit" disabled={busy} className="btn-saff w-full justify-center py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">
+      {busy ? (
+        <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-slate-900/40 border-t-slate-900" />
+      ) : (
+        children
+      )}
     </button>
   );
 }
 
+/* تایمر شمارش معکوس */
+function useCountdown(seconds: number) {
+  const [left, setLeft] = useState(seconds);
+  const startRef = useRef(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => {
+      setLeft(Math.max(0, seconds - Math.floor((Date.now() - startRef.current) / 1000)));
+    }, 500);
+    return () => clearInterval(t);
+  }, [seconds]);
+  return { left, restart: () => (startRef.current = Date.now()) };
+}
+
+const fa = (v: string | number): string => String(v).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
+
+/* ================= ورود ================= */
+
 export function Login() {
-  const { login } = useStore();
   const nav = useNavigate();
+  const { requestOtp, verifyOtp, adminLogin, mfaRecover, toast } = useStore();
+  const [tab, setTab] = useState<"student" | "staff">("student");
+
+  /* --- دانشجو: ورود با کد یک‌بارمصرف --- */
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const cd = useCountdown(120);
+
+  const afterAuth = (au: PublicUser) => {
+    nav(au.role === "STUDENT" ? "/dashboard" : "/admin");
+  };
+
+  const sendCode = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setErr("");
+    if (phone.replace(/\D/g, "").length < 10) return setErr("شمارهٔ موبایل را کامل وارد کن.");
+    setBusy(true);
+    try {
+      const resendAfterMs = await requestOtp(phone);
+      setStep("code");
+      cd.restart();
+      toast("کد تأیید برایت پیامک شد.", "info");
+      void resendAfterMs;
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "ارسال کد ناموفق بود.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkCode = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (code.replace(/\D/g, "").length !== 6) return setErr("کد ۶ رقمی پیامک‌شده را وارد کن.");
+    setBusy(true);
+    try {
+      const au = await verifyOtp(phone, code);
+      afterAuth(au);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "تأیید کد ناموفق بود.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* --- کارکنان: ایمیل + رمز + کد دومرحله‌ای --- */
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
-  const [err, setErr] = useState("");
+  const [totp, setTotp] = useState("");
+  const [mfaStep, setMfaStep] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
 
-  const submit = (e: FormEvent) => {
+  const staffLogin = async (e: FormEvent) => {
     e.preventDefault();
-    const r = login(email, pass);
-    if (r) return setErr(r);
-    nav(email.trim().toLowerCase() === "admin@raderah.ir" ? "/admin" : "/dashboard");
+    setErr("");
+    setBusy(true);
+    try {
+      if (recoveryMode) {
+        const au = await mfaRecover(email.trim(), recoveryCode.trim().toUpperCase());
+        afterAuth(au);
+        return;
+      }
+      const au = await adminLogin(email.trim(), pass, totp.trim() || undefined);
+      afterAuth(au);
+    } catch (e2) {
+      if (e2 instanceof ApiError) {
+        const mfaRequired = (e2.details as { mfaRequired?: boolean } | undefined)?.mfaRequired;
+        if (mfaRequired) {
+          setMfaStep(true);
+          setErr("کد تأیید اپلیکیشن احراز هویت (Google Authenticator…) را وارد کن.");
+        } else {
+          setErr(e2.message);
+        }
+      } else {
+        setErr("ورود ناموفق بود.");
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -57,28 +158,130 @@ export function Login() {
         <>خوش برگشتی! ادامهٔ مسیر منتظرته. <span className="font-bold text-turq">داشبورد، دوره‌ها و کیف پولت</span> همین‌جاست.</>
       }
     >
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        {err && <p className="rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm font-bold text-coral">{err}</p>}
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-bold text-slate-400">ایمیل</span>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} className="inp" dir="ltr" placeholder="you@email.com" required />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-bold text-slate-400">رمز عبور</span>
-          <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} className="inp" dir="ltr" placeholder="••••••••" required />
-        </label>
-        <button type="submit" className="btn-saff w-full justify-center py-3 text-base">
-          ورود
-          <IcArrow className="h-5 w-5" />
+      {/* تب دانشجو / کارکنان */}
+      <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-ink p-1">
+        <button
+          type="button"
+          onClick={() => { setTab("student"); setErr(""); }}
+          className={`cursor-pointer rounded-lg px-3 py-2 text-sm font-bold transition ${tab === "student" ? "bg-slate-800 text-saff" : "text-slate-400 hover:text-slate-200"}`}
+        >
+          دانشجو
         </button>
-      </form>
-      <div className="mt-5 border-t border-slate-800 pt-4">
-        <p className="mb-2 text-[11px] font-bold text-slate-500">برای تست سریع، با حساب‌های دمو وارد شو:</p>
-        <div className="flex flex-wrap gap-2">
-          <DemoBtn label="👤 کاربر دمو (demo@raderah.ir / demo1234)" onClick={() => { setEmail("demo@raderah.ir"); setPass("demo1234"); setErr(""); }} />
-          <DemoBtn label="🛡️ مدیر دمو (admin@raderah.ir / admin123)" onClick={() => { setEmail("admin@raderah.ir"); setPass("admin123"); setErr(""); }} />
-        </div>
+        <button
+          type="button"
+          onClick={() => { setTab("staff"); setErr(""); }}
+          className={`cursor-pointer rounded-lg px-3 py-2 text-sm font-bold transition ${tab === "staff" ? "bg-slate-800 text-turq" : "text-slate-400 hover:text-slate-200"}`}
+        >
+          کارکنان
+        </button>
       </div>
+
+      {tab === "student" ? (
+        step === "phone" ? (
+          <form onSubmit={sendCode} className="mt-6 space-y-4">
+            <ErrBanner err={err} />
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-400">شمارهٔ موبایل</span>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="inp"
+                dir="ltr"
+                inputMode="tel"
+                placeholder="09123456789"
+                autoFocus
+                required
+              />
+            </label>
+            <SubmitBtn busy={busy}>
+              دریافت کد تأیید
+              <IcArrow className="h-5 w-5" />
+            </SubmitBtn>
+            <p className="text-center text-xs leading-6 text-slate-500">
+              <IcShield className="ml-1 inline h-3.5 w-3.5 text-turq" />
+              ورود دانشجو با پیامک کد یک‌بارمصرف انجام می‌شود؛ رمز عبوری وجود ندارد.
+            </p>
+          </form>
+        ) : (
+          <form onSubmit={checkCode} className="mt-6 space-y-4">
+            <ErrBanner err={err} />
+            <p className="rounded-lg border border-turq/30 bg-turq/10 p-3 text-sm font-bold text-turq">
+              کد ۶ رقمی ارسال‌شده به {phone} را وارد کن.
+            </p>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-400">کد تأیید</span>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="inp text-center text-2xl font-bold tracking-[0.4em]"
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="—— —"
+                autoFocus
+                required
+              />
+            </label>
+            <SubmitBtn busy={busy}>
+              تأیید و ورود
+              <IcArrow className="h-5 w-5" />
+            </SubmitBtn>
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <button type="button" onClick={() => { setStep("phone"); setCode(""); setErr(""); }} className="cursor-pointer font-bold text-slate-400 transition hover:text-turq">
+                تغییر شماره
+              </button>
+              {cd.left > 0 ? (
+                <span>ارسال مجدد کد تا {fa(String(cd.left))} ثانیه</span>
+              ) : (
+                <button type="button" onClick={() => void sendCode()} disabled={busy} className="cursor-pointer font-bold text-turq transition hover:text-teal-300 disabled:opacity-50">
+                  ارسال مجدد کد
+                </button>
+              )}
+            </div>
+          </form>
+        )
+      ) : (
+        <form onSubmit={staffLogin} className="mt-6 space-y-4">
+          <ErrBanner err={err} />
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-bold text-slate-400">ایمیل سازمانی</span>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} className="inp" dir="ltr" placeholder="you@raderah.ir" required />
+          </label>
+          {recoveryMode ? (
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-400">کد بازیابی</span>
+              <input value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} className="inp" dir="ltr" placeholder="XXXX-XXXX" required />
+            </label>
+          ) : (
+            <>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-slate-400">رمز عبور</span>
+                <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} className="inp" dir="ltr" placeholder="••••••••" required />
+              </label>
+              {(mfaStep || totp) && (
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-slate-400">کد دومرحله‌ای (TOTP)</span>
+                  <input value={totp} onChange={(e) => setTotp(e.target.value)} className="inp text-center text-xl font-bold tracking-[0.3em]" dir="ltr" inputMode="numeric" maxLength={6} placeholder="——————" autoFocus />
+                </label>
+              )}
+            </>
+          )}
+          <SubmitBtn busy={busy}>
+            ورود کارکنان
+            <IcArrow className="h-5 w-5" />
+          </SubmitBtn>
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => { setRecoveryMode((r) => !r); setErr(""); setMfaStep(false); }}
+              className="cursor-pointer text-xs font-bold text-slate-500 transition hover:text-turq"
+            >
+              {recoveryMode ? "بازگشت به ورود با رمز" : "دسترسی به اپلیکیشن دومرحله‌ای نداری؟ با کد بازیابی وارد شو"}
+            </button>
+          </div>
+        </form>
+      )}
+
       <p className="mt-5 text-center text-sm text-slate-500">
         حساب نداری؟ <Link to="/signup" className="font-black text-turq transition hover:text-teal-300">رایگان بساز</Link>
       </p>
@@ -86,25 +289,95 @@ export function Login() {
   );
 }
 
-export function Signup() {
-  const { signup } = useStore();
-  const nav = useNavigate();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [pass, setPass] = useState("");
-  const [pass2, setPass2] = useState("");
-  const [err, setErr] = useState("");
+/* ================= ثبت‌نام ================= */
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+export function Signup() {
+  const nav = useNavigate();
+  const { requestOtp, verifyOtp, toast } = useStore();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"form" | "code">("form");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const cd = useCountdown(120);
+
+  const sendCode = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setErr("");
     if (name.trim().length < 3) return setErr("اسمت را کامل بنویس (حداقل ۳ حرف).");
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("ایمیل معتبر نیست.");
-    if (pass.length < 6) return setErr("رمز عبور باید حداقل ۶ حرف باشد.");
-    if (pass !== pass2) return setErr("تکرار رمز عبور یکسان نیست.");
-    const r = signup(name, email, pass);
-    if (r) return setErr(r);
-    nav("/dashboard");
+    if (phone.replace(/\D/g, "").length < 10) return setErr("شمارهٔ موبایل را کامل وارد کن.");
+    setBusy(true);
+    try {
+      await requestOtp(phone);
+      setStep("code");
+      cd.restart();
+      toast("کد تأیید برایت پیامک شد.", "info");
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "ارسال کد ناموفق بود.");
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const checkCode = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (code.replace(/\D/g, "").length !== 6) return setErr("کد ۶ رقمی پیامک‌شده را وارد کن.");
+    setBusy(true);
+    try {
+      const au = await verifyOtp(phone, code, name.trim());
+      nav("/dashboard");
+      void au;
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "تأیید کد ناموفق بود.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (step === "code") {
+    return (
+      <AuthShell
+        title="تأیید شمارهٔ موبایل"
+        sub={<>کد ۶ رقمی ارسال‌شده به <span className="font-bold text-turq" dir="ltr">{phone}</span> را وارد کن تا حسابت فعال شود.</>}
+      >
+        <form onSubmit={checkCode} className="mt-6 space-y-4">
+          <ErrBanner err={err} />
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-bold text-slate-400">کد تأیید</span>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="inp text-center text-2xl font-bold tracking-[0.4em]"
+              dir="ltr"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="—— —"
+              autoFocus
+              required
+            />
+          </label>
+          <SubmitBtn busy={busy}>
+            تأیید و ساخت حساب
+            <IcSpark className="h-5 w-5" />
+          </SubmitBtn>
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <button type="button" onClick={() => { setStep("form"); setCode(""); setErr(""); }} className="cursor-pointer font-bold text-slate-400 transition hover:text-turq">
+              اصلاح اطلاعات
+            </button>
+            {cd.left > 0 ? (
+              <span>ارسال مجدد کد تا {fa(String(cd.left))} ثانیه</span>
+            ) : (
+              <button type="button" onClick={() => void sendCode()} disabled={busy} className="cursor-pointer font-bold text-turq transition hover:text-teal-300 disabled:opacity-50">
+                ارسال مجدد کد
+              </button>
+            )}
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
@@ -113,35 +386,25 @@ export function Signup() {
         <>همین حالا شروع کن و <span className="font-bold text-saff">۵۰ هزار تومان هدیهٔ خوش‌آمدگویی</span> بگیر.</>
       }
     >
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        {err && <p className="rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm font-bold text-coral">{err}</p>}
+      <form onSubmit={sendCode} className="mt-6 space-y-4">
+        <ErrBanner err={err} />
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-slate-400">نام و نام خانوادگی</span>
           <input value={name} onChange={(e) => setName(e.target.value)} className="inp" placeholder="مثلاً نگار موسوی" required />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-xs font-bold text-slate-400">ایمیل</span>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} className="inp" dir="ltr" placeholder="you@email.com" required />
+          <span className="mb-1.5 block text-xs font-bold text-slate-400">شمارهٔ موبایل</span>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} className="inp" dir="ltr" inputMode="tel" placeholder="09123456789" required />
         </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-bold text-slate-400">رمز عبور</span>
-            <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} className="inp" dir="ltr" required />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-bold text-slate-400">تکرار رمز</span>
-            <input type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} className="inp" dir="ltr" required />
-          </label>
-        </div>
-        <button type="submit" className="btn-saff w-full justify-center py-3 text-base">
-          ساخت حساب و دریافت هدیه
+        <SubmitBtn busy={busy}>
+          دریافت کد و ساخت حساب
           <IcSpark className="h-5 w-5" />
-        </button>
+        </SubmitBtn>
       </form>
       <ul className="mt-5 space-y-1.5 border-t border-slate-800 pt-4 text-xs text-slate-400">
         <li className="flex items-center gap-2"><IcCheck className="h-3.5 w-3.5 text-turq" /> دسترسی به سمینارهای رایگان</li>
         <li className="flex items-center gap-2"><IcCheck className="h-3.5 w-3.5 text-turq" /> ۵۰ هزار تومان اعتبار هدیه در کیف پول</li>
-        <li className="flex items-center gap-2"><IcShield className="h-3.5 w-3.5 text-turq" /> اطلاعاتت نزد ما امن می‌ماند</li>
+        <li className="flex items-center gap-2"><IcShield className="h-3.5 w-3.5 text-turq" /> ورود امن با پیامک کد یک‌بارمصرف</li>
       </ul>
       <p className="mt-5 text-center text-sm text-slate-500">
         قبلاً ثبت‌نام کردی؟ <Link to="/login" className="font-black text-turq transition hover:text-teal-300">وارد شو</Link>
