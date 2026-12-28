@@ -393,6 +393,22 @@ describe('Authentication & authorization (e2e, real database)', () => {
       await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN).send({ email, password }).expect(401);
     });
 
+    it('rejects legacy staff sessions that have no MFA verification', async () => {
+      const login = await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN)
+        .send({ email, password, totpCode: totpCode(secret) }).expect(200);
+      const cookies = login.headers['set-cookie'] as unknown as string[];
+      const cookie = `raderah_session=${valueOf(cookies, 'raderah_session')}`;
+      await prisma.session.updateMany({ data: { mfaVerified: false } });
+      await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(401);
+    });
+
+    it('consumes a recovery code at most once under concurrent requests', async () => {
+      const responses = await Promise.all([1, 2].map(() => request(app.getHttpServer())
+        .post('/api/v1/auth/mfa/recover').set('Origin', ORIGIN)
+        .send({ email, password, recoveryCode: 'abcd-efgh' })));
+      expect(responses.map((response) => response.status).sort((first, second) => first - second)).toEqual([200, 401]);
+    });
+
     it('restricts recovery until a new TOTP factor is verified', async () => {
       const originalLogin = await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN)
         .send({ email, password, totpCode: totpCode(secret) }).expect(200);

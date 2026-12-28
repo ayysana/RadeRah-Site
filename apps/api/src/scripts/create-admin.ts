@@ -42,6 +42,9 @@ async function main(): Promise<void> {
   if (!databaseUrl || !appSecret) {
     throw new Error('DATABASE_URL and APP_SECRET must be set.');
   }
+  if (appSecret.length < 32 || appSecret.startsWith('change-me-')) {
+    throw new Error('APP_SECRET must be a non-placeholder secret of at least 32 characters.');
+  }
   if (!email) {
     throw new Error(
       'Usage: node dist/scripts/create-admin.js --email you@example.com --role admin|editor|superadmin [--name "Full Name"]',
@@ -80,6 +83,8 @@ async function main(): Promise<void> {
         totpSecretEnc: encryptSecret(appSecret, totpSecret).ciphertext,
         totpEnabled: true,
         totpLastUsedCounter: null,
+        pendingTotpSecretEnc: null,
+        authVersion: { increment: 1 },
         failedLoginAttempts: 0,
         lockedUntil: null,
         role: role as 'ADMIN' | 'EDITOR' | 'SUPERADMIN',

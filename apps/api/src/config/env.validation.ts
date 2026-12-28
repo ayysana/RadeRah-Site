@@ -166,11 +166,11 @@ export function validateEnvironment(
   // encryption; a short or defaulted value must never reach production.
   if (
     validated.NODE_ENV === NodeEnvironment.Production &&
-    validated.APP_SECRET.length < 32
+    (validated.APP_SECRET.length < 32 || validated.APP_SECRET.startsWith('change-me-'))
   ) {
     throw new Error(
       'Environment variable validation failed:\n' +
-        '  - APP_SECRET must be at least 32 characters in production ' +
+        '  - APP_SECRET must be a non-placeholder secret of at least 32 characters in production ' +
         '(generate with `node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"`).',
     );
   }

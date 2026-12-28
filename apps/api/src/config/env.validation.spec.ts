@@ -108,6 +108,14 @@ describe('validateEnvironment', () => {
     expect(result.APP_SECRET).toBe('dev-secret');
   });
 
+  it('rejects the example secret in production', () => {
+    expect(() => validateEnvironment({
+      NODE_ENV: 'production',
+      APP_SECRET: 'change-me-generate-with-openssl-rand-hex-32',
+      DATABASE_URL: DB,
+    })).toThrow(/APP_SECRET/);
+  });
+
   it('rejects OTP_DELIVERY="console" in production', () => {
     expect(() =>
       validateEnvironment({
