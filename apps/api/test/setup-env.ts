@@ -1,12 +1,16 @@
 // Test environment defaults — applied before the application module loads.
-// The e2e suite overrides PrismaService, so the database is never contacted;
-// DATABASE_URL is only validated for shape at boot time.
 //
-// The values are assigned unconditionally (not with ??=) so that ambient
-// variables from the host environment cannot leak into the boot validation —
-// e.g. a globally exported DATABASE_URL pointing at a non-PostgreSQL URL
-// would otherwise crash the suite before the first test runs.
+// The values are assigned from a dedicated variable (not with ??= and not
+// from ambient host variables) so that nothing leaks into boot validation
+// from the outside — e.g. a globally exported DATABASE_URL pointing at a
+// non-PostgreSQL URL would otherwise crash the suite before the first test.
+//
+// E2E_DATABASE_URL lets CI point the real-database suites at its own
+// PostgreSQL service; locally it defaults to the sandbox instance that
+// `pnpm db:up` (or the CI-equivalent) provides.
 process.env.NODE_ENV = 'test';
-process.env.DATABASE_URL =
-  'postgresql://placeholder:placeholder@localhost:5432/placeholder';
+process.env.E2E_DATABASE_URL ??= 'postgresql://raderah:raderah@localhost:55432/raderah_e2e';
+process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
+process.env.APP_SECRET = 'test-secret-3f9a2c8e71b64d05a9f6c7e2b1d840a6';
+process.env.OTP_DELIVERY = 'none';
 process.env.PORT = '4000';
