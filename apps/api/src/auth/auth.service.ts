@@ -88,6 +88,21 @@ export class AuthService {
     return this.config.get('APP_SECRET', { infer: true });
   }
 
+  private async recordFailure(userId: string): Promise<number> {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { failedLoginAttempts: { increment: 1 } },
+      select: { failedLoginAttempts: true },
+    });
+    if (user.failedLoginAttempts >= LOGIN_LOCKOUT_ATTEMPTS) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) },
+      });
+    }
+    return user.failedLoginAttempts;
+  }
+
   /* ------------------------------ students ------------------------------ */
 
   /** Issues an OTP for the (raw) phone; creates the student record if new. */
@@ -199,18 +214,8 @@ export class AuthService {
 
     if (!user || !passwordOk || !STAFF_ROLES.includes(user.role)) {
       if (user) {
-        const failedLoginAttempts = user.failedLoginAttempts + 1;
-        const locked =
-          failedLoginAttempts >= LOGIN_LOCKOUT_ATTEMPTS
-            ? new Date(Date.now() + LOGIN_LOCKOUT_MS)
-            : user.lockedUntil;
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: {
-            failedLoginAttempts,
-            ...(locked ? { lockedUntil: locked } : {}),
-          },
-        });
+        const failedLoginAttempts = await this.recordFailure(user.id);
+        const locked = failedLoginAttempts >= LOGIN_LOCKOUT_ATTEMPTS;
         await this.audit.record('auth.login_admin_failed', {
           userId: user.id,
           entityType: 'user',
@@ -219,7 +224,7 @@ export class AuthService {
           metadata: {
             email,
             failedLoginAttempts,
-            locked: Boolean(locked),
+            locked,
           },
         });
         if (locked) {
@@ -249,11 +254,7 @@ export class AuthService {
     const validCode = user.totpEnabled && totpCode && (await this.verifyTotpCode(user, totpCode));
     if (!validCode) {
       if (totpCode) {
-        const attempts = user.failedLoginAttempts + 1;
-        await this.prisma.user.update({ where: { id: user.id }, data: {
-          failedLoginAttempts: attempts,
-          ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}),
-        } });
+        await this.recordFailure(user.id);
       }
       throw new UnauthorizedException({
         statusCode: 401,
@@ -351,9 +352,7 @@ export class AuthService {
       .plaintext;
     const counter = totpVerify(secret, code);
     if (counter === null) {
-      const attempts = user.failedLoginAttempts + 1;
-      await this.prisma.user.update({ where: { id: userId }, data: { failedLoginAttempts: attempts,
-        ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}) } });
+      const attempts = await this.recordFailure(userId);
       if (attempts >= LOGIN_LOCKOUT_ATTEMPTS) await this.sessions.revokeSession(sessionId);
       throw new UnauthorizedException('کد تأیید نامعتبر است.');
     }
@@ -458,9 +457,7 @@ export class AuthService {
       safeEqualStrings(rc.codeHash, codeHash),
     );
     if (!match || !passwordOk) {
-      const attempts = user.failedLoginAttempts + 1;
-      await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginAttempts: attempts,
-        ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}) } });
+      await this.recordFailure(user.id);
       await this.audit.record('auth.recovery_failed', {
         userId: user.id,
         entityType: 'user',

@@ -388,6 +388,15 @@ describe('Authentication & authorization (e2e, real database)', () => {
       expect(lockedUser?.lockedUntil).not.toBeNull();
     });
 
+    it('counts concurrent failed logins without losing attempts', async () => {
+      await Promise.all(Array.from({ length: 5 }, () => request(app.getHttpServer())
+        .post('/api/v1/auth/admin/login').set('Origin', ORIGIN)
+        .send({ email, password: 'wrong-password-123' }).expect(401)));
+      const user = await prisma.user.findUnique({ where: { email } });
+      expect(user?.failedLoginAttempts).toBe(5);
+      expect(user?.lockedUntil).not.toBeNull();
+    });
+
     it.each(['EDITOR', 'ADMIN', 'SUPERADMIN'] as const)('rejects password-only login for %s without MFA', async (role) => {
       await prisma.user.update({ where: { email }, data: { role, totpEnabled: false } });
       await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN).send({ email, password }).expect(401);
