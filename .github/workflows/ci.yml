@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'phase-**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @raderah/web typecheck
+      - run: pnpm --filter @raderah/web build
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: raderah
+          POSTGRES_PASSWORD: raderah_ci
+          POSTGRES_DB: raderah
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U raderah -d raderah"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://raderah:raderah_ci@localhost:5432/raderah
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @raderah/api db:generate
+      - run: pnpm --filter @raderah/api db:deploy
+      - run: pnpm --filter @raderah/api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - run: pnpm --filter @raderah/api lint
+      - run: pnpm --filter @raderah/api typecheck
+      - run: pnpm --filter @raderah/api test
+      - run: pnpm --filter @raderah/api test:e2e
+      - run: pnpm --filter @raderah/api build
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - run: pnpm audit --audit-level moderate
