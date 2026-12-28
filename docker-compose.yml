@@ -1,0 +1,39 @@
+# Local development database for the RadeRah platform.
+#
+# Only PostgreSQL is containerized in Phase 0; the web app and the API run on
+# the host with pnpm (see README.md) so that Vite/Nest hot reload works.
+#
+# Usage:
+#   cp .env.example .env      # then edit POSTGRES_PASSWORD
+#   docker compose up -d db   # start PostgreSQL
+#   pnpm db:migrate            # apply Prisma migrations (from repo root)
+
+name: raderah
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: raderah-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raderah}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set — copy .env.example to .env and change it}
+      POSTGRES_DB: ${POSTGRES_DB:-raderah}
+    # Loopback only — the database is for local development and must not be
+    # reachable from other machines.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    # The postgres:18 image keeps cluster data under /var/lib/postgresql/18
+    # (PGDATA moved in the 18 images), so the volume must be mounted at
+    # /var/lib/postgresql. Mounting at the old /var/lib/postgresql/data
+    # path breaks initialisation.
+    volumes:
+      - raderah_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  raderah_pgdata:

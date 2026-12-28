@@ -1,0 +1,25 @@
+packages:
+  - apps/*
+
+# pnpm (>= 11) does not run dependency build scripts unless explicitly
+# approved, and fails the install when a build script is unrated
+# (strictDepBuilds). These packages require their build step to work:
+# - esbuild: downloads the platform binary used by Vite
+# - prisma / @prisma/engines / @prisma/client: Prisma CLI and client runtime
+allowBuilds:
+  esbuild: true
+  prisma: true
+  "@prisma/client": true
+  "@prisma/engines": true
+
+# Security overrides for transitive dependencies of the Prisma CLI
+# (dev tooling — never used by the API runtime, which is PostgreSQL-only):
+# - effect ^3.22.1: ReDoS in Schema.TemplateLiteral (GHSA, high) — @prisma/config
+#   pins exactly 3.20.0, so an override is the only fix without a Prisma major
+#   upgrade (Prisma 8 still pins 3.20.0 as of 8.0.1).
+# - mysql2 ^3.25.0: SQL injection under NO_BACKSLASH_ESCAPES (GHSA, high) —
+#   the prisma CLI pins 3.24.4; mysql2 is never connected in this stack.
+# Remove both when Prisma ships fixed versions.
+overrides:
+  effect: ^3.22.1
+  mysql2: ^3.25.0
