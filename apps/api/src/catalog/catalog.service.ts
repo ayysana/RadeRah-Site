@@ -538,6 +538,7 @@ export class CatalogService {
         status,
         featured: dto.featured ?? false,
         coverImageUrl: dto.coverImageUrl ?? null,
+        spotplayerCourseId: dto.spotplayerCourseId?.trim() || null,
         createdById: actorId,
         publishedAt: status === CourseStatus.PUBLISHED ? new Date() : null,
       },
@@ -585,6 +586,9 @@ export class CatalogService {
     if (dto.durationHours !== undefined) data.durationHours = dto.durationHours;
     if (dto.featured !== undefined) data.featured = dto.featured;
     if (dto.coverImageUrl !== undefined) data.coverImageUrl = dto.coverImageUrl;
+    if (dto.spotplayerCourseId !== undefined) {
+      data.spotplayerCourseId = dto.spotplayerCourseId?.trim() || null;
+    }
     if (dto.status !== undefined) {
       data.status = dto.status;
       if (dto.status === CourseStatus.PUBLISHED && !existing.publishedAt) {

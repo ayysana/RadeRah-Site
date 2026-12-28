@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import LessonPlayer from "../components/LessonPlayer";
+import LessonPlayer, { type PlayerStatus } from "../components/LessonPlayer";
+import { ApiError } from "../lib/api";
 import { fa } from "../lib/data";
 import { useAsync } from "../lib/hooks";
 import {
@@ -8,6 +9,7 @@ import {
   type ApiCourseDetail,
   type ApiEnrollmentDetail,
   type ApiLessonAccess,
+  type ApiPlayerAccess,
 } from "../lib/platform";
 import { useStore } from "../lib/store";
 import {
@@ -107,6 +109,45 @@ export default function Learn() {
     [slug, currentLessonId],
   );
 
+  // Authorized SpotPlayer session for the current lesson. Only requested once
+  // the lesson metadata confirms a video key exists.
+  const hasVideo = Boolean(lessonState.data?.spotplayerLessonKey);
+  const [playerAccess, setPlayerAccess] = useState<ApiPlayerAccess | null>(null);
+  const [playerStatus, setPlayerStatus] = useState<PlayerStatus>("no-video");
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const [playerTick, setPlayerTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    if (!slug || !currentLessonId || !hasVideo) {
+      setPlayerAccess(null);
+      setPlayerStatus(hasVideo ? "loading" : "no-video");
+      setPlayerError(null);
+      return;
+    }
+    setPlayerStatus("loading");
+    setPlayerError(null);
+    platform
+      .player(slug, currentLessonId)
+      .then((data) => {
+        if (!alive) return;
+        setPlayerAccess(data);
+        setPlayerStatus("ready");
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        const status = err instanceof ApiError ? err.status : 0;
+        setPlayerAccess(null);
+        setPlayerError(
+          err instanceof Error ? err.message : "دسترسی به ویدیوی این درس ممکن نیست.",
+        );
+        setPlayerStatus(status === 503 ? "unconfigured" : "error");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [slug, currentLessonId, hasVideo, playerTick]);
+
   const courseTitle =
     enrollmentState.data?.course?.title ??
     courseState.data?.title ??
@@ -201,7 +242,13 @@ export default function Learn() {
         <div className="space-y-5">
           {lesson ? (
             <>
-              <LessonPlayer title={lesson.title} hasVideo={Boolean(lesson.spotplayerLessonKey)} />
+              <LessonPlayer
+                title={lesson.title}
+                status={playerStatus}
+                access={playerAccess}
+                error={playerError}
+                onRetry={() => setPlayerTick((value) => value + 1)}
+              />
               <div className="rounded-2xl border border-slate-800 bg-ink2/70 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>

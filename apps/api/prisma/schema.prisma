@@ -3,8 +3,9 @@
 // Phase 0/1: identity & authentication (users, sessions, OTP, TOTP, audit).
 // Phase 2: course catalog, categories, sections, lessons, enrollments,
 //          lesson progress and course reviews.
+// Phase 3: SpotPlayer DRM video licenses per student per course.
 //
-// Later phases add SpotPlayer licenses, educational content, payments,
+// Later phases add educational content, payments,
 // notifications and system settings.
 
 generator client {
@@ -44,6 +45,13 @@ enum EnrollmentStatus {
   ACTIVE
   EXPIRED
   REVOKED
+}
+
+enum SpotPlayerLicenseStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  FAILED
 }
 
 model User {
@@ -92,6 +100,9 @@ model User {
   reviews        Review[]
   createdCourses Course[]         @relation("CourseAuthor")
   instructor     Instructor?
+
+  // --- Phase 3: protected video ---
+  spotplayerLicenses SpotPlayerLicense[]
 
   @@index([role])
   @@map("users")
@@ -234,6 +245,8 @@ model Course {
   lessons     Lesson[]
   enrollments Enrollment[]
   reviews     Review[]
+  spotplayerCourseId String?
+  spotplayerLicenses SpotPlayerLicense[]
 
   @@index([status, field])
   @@index([categoryId])
@@ -332,4 +345,34 @@ model Review {
   @@unique([courseId, userId])
   @@index([courseId, approved])
   @@map("reviews")
+}
+
+// ========================== Phase 3: SpotPlayer ==========================
+
+// One license row per student per course. The actual license key returned
+// by SpotPlayer is encrypted at rest with APP_SECRET and is only ever
+// decrypted server-side when an authorized student opens the player.
+model SpotPlayerLicense {
+  id                  String                   @id @default(cuid())
+  userId              String
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseId            String
+  course              Course                   @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  spotplayerCourseId  String
+  spotplayerLicenseId String?                  @unique
+  licenseKeyEnc       String?
+  licenseUrl          String?
+  status              SpotPlayerLicenseStatus  @default(ACTIVE)
+  deviceLimit         Int                      @default(1)
+  expiresAt           DateTime?
+  lastCheckedAt       DateTime?
+  revokedAt           DateTime?
+  errorMessage        String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@index([status, expiresAt])
+  @@map("spotplayer_licenses")
 }

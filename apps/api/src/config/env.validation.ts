@@ -9,6 +9,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   Max,
   Min,
@@ -32,6 +33,18 @@ export function parseCorsOrigins(corsOrigin: string): string[] {
     .split(',')
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0);
+}
+
+/** Coerces "true"/"1"/"yes" (and real booleans) into a boolean. */
+function toBoolean(value: unknown): unknown {
+  if (value === undefined || value === null) return value;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'off', ''].includes(normalized)) return false;
+  }
+  return value;
 }
 
 /**
@@ -118,6 +131,127 @@ export class EnvironmentVariables {
     typeof value === 'string' ? value.trim() : value,
   )
   CORS_ORIGIN: string = 'http://localhost:3000';
+
+  /* --------------------------- SpotPlayer (Phase 3) --------------------------- */
+
+  /**
+   * Master switch for the SpotPlayer DRM integration. Kept OFF until a real
+   * SpotPlayer account + API key are configured; while off, the player
+   * endpoint answers 503 with a clear Persian message instead of faking
+   * playback.
+   */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  SPOTPLAYER_ENABLED: boolean = false;
+
+  /**
+   * SpotPlayer API key (sent in the `$API` header). Server-side only — never
+   * exposed to the browser. Required whenever SPOTPLAYER_ENABLED is true.
+   */
+  @IsString()
+  @IsOptional()
+  SPOTPLAYER_API_KEY?: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  SPOTPLAYER_API_BASE: string = 'https://panel.spotplayer.ir';
+
+  /** Origin of the official SpotPlayer web player (cookie sync target). */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  SPOTPLAYER_WEB_APP_URL: string = 'https://app.spotplayer.ir';
+
+  /** Official web player script. */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  SPOTPLAYER_WEB_SCRIPT_URL: string =
+    'https://app.spotplayer.ir/assets/js/app-api.js';
+
+  /**
+   * Domain the browser-side `X` cookie is scoped to (e.g. `.raderah.ir`).
+   * Leave empty to use a host-only cookie.
+   */
+  @IsString()
+  @IsOptional()
+  SPOTPLAYER_COOKIE_DOMAIN?: string;
+
+  /**
+   * Watermark text template. Supported placeholders: {phone}, {email},
+   * {name}, {userId}. The watermark is burned into the video by SpotPlayer
+   * and must be tied to the student to deter sharing.
+   */
+  @IsString()
+  @IsOptional()
+  SPOTPLAYER_WATERMARK_TEMPLATE: string = '{phone}';
+
+  /** Total concurrent device limit (SpotPlayer `device.p0`). */
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_DEVICE_LIMIT: number = 1;
+
+  /** Web player device limit (SpotPlayer `device.p6`). */
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_WEB_DEVICE_LIMIT: number = 1;
+
+  /** Desktop + mobile app device limit (SpotPlayer `device.p1..p5`). */
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_APP_DEVICE_LIMIT: number = 0;
+
+  /** License lifetime in days (0 disables expiry). */
+  @IsInt()
+  @Min(0)
+  @Max(3650)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_LICENSE_DAYS: number = 365;
+
+  /** SpotPlayer test licenses (24h, free) — never enable in production. */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  SPOTPLAYER_TEST_LICENSE: boolean = false;
+
+  /** Offline viewing window in seconds (SpotPlayer `offline`). */
+  @IsInt()
+  @Min(0)
+  @Max(86400)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_OFFLINE_SECONDS: number = 0;
+
+  /** Watermark placement flags (bitmask, 511 = all positions). */
+  @IsInt()
+  @Min(1)
+  @Max(511)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_WATERMARK_POSITION: number = 511;
+
+  /** Seconds between watermark relocations (1–3600). */
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_WATERMARK_REPOSITION: number = 15;
+
+  /** Watermark margin in pixels (0–1000). */
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SPOTPLAYER_WATERMARK_MARGIN: number = 40;
 }
 
 /**
@@ -186,6 +320,36 @@ export function validateEnvironment(
       'Environment variable validation failed:\n' +
         '  - OTP_DELIVERY="console" is not allowed in production. ' +
         'Integrate the SMS gateway first and keep the default "none".',
+    );
+  }
+
+  // SpotPlayer cannot run without an API key, and placeholder credentials
+  // must never reach production.
+  if (validated.SPOTPLAYER_ENABLED) {
+    if (!validated.SPOTPLAYER_API_KEY || !validated.SPOTPLAYER_API_KEY.trim()) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - SPOTPLAYER_ENABLED=true requires SPOTPLAYER_API_KEY to be set.',
+      );
+    }
+    if (
+      validated.NODE_ENV === NodeEnvironment.Production &&
+      validated.SPOTPLAYER_API_KEY.startsWith('change-me-')
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - SPOTPLAYER_API_KEY must be a real SpotPlayer API key in production.',
+      );
+    }
+  }
+
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.SPOTPLAYER_TEST_LICENSE
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - SPOTPLAYER_TEST_LICENSE must not be enabled in production.',
     );
   }
 

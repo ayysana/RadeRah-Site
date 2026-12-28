@@ -7,6 +7,7 @@ import { AuditModule } from './common/audit/audit.module.js';
 import { EnrollmentsModule } from './enrollments/enrollments.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     AuthModule,
     CatalogModule,
     EnrollmentsModule,
+    SpotplayerModule,
     HealthModule,
   ],
 })

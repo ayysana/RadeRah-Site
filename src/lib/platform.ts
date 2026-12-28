@@ -153,6 +153,24 @@ export interface ApiLessonAccess {
   canTrackProgress: boolean;
 }
 
+/** Authorized SpotPlayer web-player session for a single lesson. */
+export interface ApiPlayerAccess {
+  lessonId: string;
+  courseId: string;
+  courseSlug: string;
+  title: string;
+  spotplayerCourseId: string;
+  spotplayerItemId: string;
+  licenseKey: string;
+  expiresAt: string | null;
+  status: "ACTIVE" | "EXPIRED" | "REVOKED" | "FAILED";
+  player: {
+    scriptUrl: string;
+    cookieUrl: string;
+    sidePanel: boolean;
+  };
+}
+
 function queryString(params: Record<string, string | number | boolean | undefined | null>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -190,6 +208,11 @@ export const platform = {
   lesson: (slug: string, lessonId: string) =>
     request<ApiLessonAccess>(
       `/courses/${encodeURIComponent(slug)}/lessons/${encodeURIComponent(lessonId)}`,
+    ),
+
+  player: (slug: string, lessonId: string) =>
+    request<ApiPlayerAccess>(
+      `/courses/${encodeURIComponent(slug)}/lessons/${encodeURIComponent(lessonId)}/player`,
     ),
 
   review: (slug: string, body: { rating: number; comment: string }) =>

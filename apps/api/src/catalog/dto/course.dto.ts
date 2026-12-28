@@ -152,6 +152,12 @@ export class CreateCourseDto {
   @MaxLength(1000)
   coverImageUrl?: string;
 
+  /** SpotPlayer panel course id (`_id`) used to issue video licenses. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  spotplayerCourseId?: string;
+
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(100)
@@ -230,6 +236,11 @@ export class UpdateCourseDto {
   @IsUrl({ require_tld: false })
   @MaxLength(1000)
   coverImageUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  spotplayerCourseId?: string | null;
 
   @IsOptional()
   @IsArray()

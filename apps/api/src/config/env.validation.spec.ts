@@ -250,6 +250,61 @@ describe('validateEnvironment', () => {
   });
 });
 
+describe('SpotPlayer configuration', () => {
+  it('defaults to disabled with safe limits', () => {
+    const result = validateEnvironment({ APP_SECRET, DATABASE_URL: DB });
+    expect(result.SPOTPLAYER_ENABLED).toBe(false);
+    expect(result.SPOTPLAYER_DEVICE_LIMIT).toBe(1);
+    expect(result.SPOTPLAYER_WEB_DEVICE_LIMIT).toBe(1);
+    expect(result.SPOTPLAYER_LICENSE_DAYS).toBe(365);
+    expect(result.SPOTPLAYER_WEB_SCRIPT_URL).toContain('app.spotplayer.ir');
+  });
+
+  it('requires an API key when enabled', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SPOTPLAYER_ENABLED: 'true',
+      }),
+    ).toThrow(/SPOTPLAYER_API_KEY/);
+  });
+
+  it('accepts an enabled configuration with a key', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      SPOTPLAYER_ENABLED: 'true',
+      SPOTPLAYER_API_KEY: 'real-key',
+      SPOTPLAYER_DEVICE_LIMIT: '2',
+    });
+    expect(result.SPOTPLAYER_ENABLED).toBe(true);
+    expect(result.SPOTPLAYER_DEVICE_LIMIT).toBe(2);
+  });
+
+  it('rejects placeholder keys and test licenses in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SPOTPLAYER_ENABLED: 'true',
+        SPOTPLAYER_API_KEY: 'change-me-key',
+      }),
+    ).toThrow(/SPOTPLAYER_API_KEY/);
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SPOTPLAYER_ENABLED: 'true',
+        SPOTPLAYER_API_KEY: 'real-key',
+        SPOTPLAYER_TEST_LICENSE: 'true',
+      }),
+    ).toThrow(/SPOTPLAYER_TEST_LICENSE/);
+  });
+});
+
 describe('parseCorsOrigins', () => {
   it('trims whitespace around each origin', () => {
     expect(parseCorsOrigins(' a.example , b.example ')).toEqual([
