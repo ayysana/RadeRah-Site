@@ -1,0 +1,67 @@
+// RadeRah database schema — Phase 0 foundation baseline.
+//
+// This is a deliberately minimal foundation:
+// - User / Role / UserStatus: the account backbone every later phase
+//   (student registration, admin panel, RBAC) builds on. Password hashing,
+//   OTP fields, MFA secrets etc. are intentionally NOT modelled yet and will
+//   be added in the phase that implements authentication.
+// - AuditLog: cross-cutting security requirement; server-side actions of
+//   later phases are recorded here.
+//
+// Content (articles, files, courses, enrollments), video metadata and
+// payment records belong to later phases and are intentionally absent.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String?    @unique
+  phone        String?    @unique
+  passwordHash String?
+  firstName    String?
+  lastName    String?
+  role        Role       @default(STUDENT)
+  status      UserStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  action     String
+  entityType String?
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
