@@ -79,7 +79,7 @@ All commands run from the repository root:
 | `pnpm build` | Production build of the website |
 | `pnpm build:api` | Production build of the API |
 | `pnpm typecheck` | TypeScript checks (website) |
-| `pnpm test` | Unit tests — API (vitest) |
+| `pnpm test` | Website unit tests (vitest) |
 | `pnpm test:e2e` | API e2e tests against a real PostgreSQL (auth, sessions, server smoke) |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the local PostgreSQL container |
 | `pnpm db:generate` | Regenerate the Prisma client after schema changes |
@@ -165,13 +165,10 @@ their sessions) when re-run with the same email.
 `.github/workflows/ci.yml` runs on every push/PR:
 
 - **web**: install → typecheck → unit tests → production build
-- **api**: install → Prisma generate → lint → typecheck → unit tests →
-  production build → e2e tests against a real PostgreSQL 18 service
-- **db**: PostgreSQL 18 service → `prisma migrate deploy` → schema drift
-  check (deployed database vs `schema.prisma`)
-- **compose**: `docker compose up -d --wait` verifies the local stack boots
-- **audit**: `pnpm audit` over all dependencies (dev included) — fails the
-  pipeline on any **high or critical** finding
+- **api**: install → Prisma generate → migrations and schema drift check →
+  lint → typecheck → unit tests → build → e2e against PostgreSQL 18
+- **audit**: `pnpm audit` over all dependencies (dev included), failing on
+  moderate, high, or critical findings
 
 ## Project conventions
 
