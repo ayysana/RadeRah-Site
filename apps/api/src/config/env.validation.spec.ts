@@ -122,7 +122,7 @@ describe('validateEnvironment', () => {
   it('allows OTP_DELIVERY="console" outside production', () => {
     const result = validateEnvironment({
       NODE_ENV: 'development',
-        APP_SECRET,
+      APP_SECRET,
       DATABASE_URL: DB,
       OTP_DELIVERY: 'console',
     });
