@@ -67,7 +67,9 @@ describe('validateEnvironment', () => {
     const short = validateEnvironment({
       DATABASE_URL: 'postgres://user:pass@localhost:5432/raderah',
     });
-    expect(short.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/raderah');
+    expect(short.DATABASE_URL).toBe(
+      'postgres://user:pass@localhost:5432/raderah',
+    );
   });
 
   it('rejects CORS_ORIGIN="*" in production', () => {
