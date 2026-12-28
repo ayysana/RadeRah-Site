@@ -1,6 +1,7 @@
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import type { ReactNode } from "react";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
-import { StoreProvider } from "./lib/store";
+import { StoreProvider, useStore } from "./lib/store";
 import Home from "./pages/Home";
 import Konkur from "./pages/Konkur";
 import { SeminarDetail, Seminars } from "./pages/Seminars";
@@ -9,6 +10,24 @@ import Contact from "./pages/Contact";
 import { Login, Signup } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
 import Admin from "./pages/Admin";
+
+/** صفحهٔ محافظت‌شده: تا روشن‌شدن نشست صبر کن، مهمان را به ورود بفرست. */
+function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
+  const { authStatus, user } = useStore();
+  const { pathname } = useLocation();
+
+  if (authStatus === "loading") {
+    return (
+      <div className="flex min-h-[70vh] flex-col items-center justify-center gap-4">
+        <span className="inline-block h-10 w-10 animate-spin rounded-full border-4 border-slate-700 border-t-turq" />
+        <p className="text-sm font-bold text-slate-400">در حال بررسی نشست…</p>
+      </div>
+    );
+  }
+  if (!user) return <Navigate to="/login" replace state={{ from: pathname }} />;
+  if (adminOnly && user.role !== "admin") return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+}
 
 export default function App() {
   return (
@@ -25,8 +44,22 @@ export default function App() {
             <Route path="/contact" element={<Contact />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/admin" element={<Admin />} />
+            <Route
+              path="/dashboard"
+              element={
+                <RequireAuth>
+                  <Dashboard />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <RequireAuth adminOnly>
+                  <Admin />
+                </RequireAuth>
+              }
+            />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>
