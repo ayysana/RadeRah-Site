@@ -1,11 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import {
   EnvironmentVariables,
   parseCorsOrigins,
 } from './config/env.validation.js';
+import { createSecurityMiddleware } from './common/security/security.middleware.js';
 
 /**
  * Application configuration shared between main.ts and the e2e test suite,
@@ -19,6 +21,13 @@ export function configureApp(app: INestApplication): void {
 
   // Security headers (CSP is not set yet — the API serves JSON only).
   app.use(helmet());
+
+  // Cookie parsing (session + CSRF double-submit cookies).
+  app.use(cookieParser());
+
+  // Origin validation + CSRF double-submit for every state-changing
+  // request, before routing.
+  app.use(createSecurityMiddleware(config));
 
   // CORS for the web app (comma-separated origins, "*" allows all). The
   // value comes back already normalized (trimmed) from validation, and

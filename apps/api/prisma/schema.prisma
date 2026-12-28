@@ -1,12 +1,12 @@
-// RadeRah database schema — Phase 0 foundation baseline.
+// RadeRah database schema — Phase 1: identity & authentication.
 //
-// This is a deliberately minimal foundation:
-// - User / Role / UserStatus: the account backbone every later phase
-//   (student registration, admin panel, RBAC) builds on. Password hashing,
-//   OTP fields, MFA secrets etc. are intentionally NOT modelled yet and will
-//   be added in the phase that implements authentication.
-// - AuditLog: cross-cutting security requirement; server-side actions of
-//   later phases are recorded here.
+// Phase 0 baseline (users, audit_logs) extended with:
+// - roles: STUDENT / EDITOR / ADMIN / SUPERADMIN (hierarchical RBAC)
+// - normalized unique phone numbers (98XXXXXXXXXX)
+// - student OTP login (hashed codes, expiry, attempt + rate-limit counters)
+// - administrator credentials (Argon2id password hash, TOTP secret with
+//   use counters, recovery-code hashes)
+// - server-side sessions (SHA-256 token hashes only, never raw tokens)
 //
 // Content (articles, files, courses, enrollments), video metadata and
 // payment records belong to later phases and are intentionally absent.
@@ -22,7 +22,9 @@ datasource db {
 
 enum Role {
   STUDENT
+  EDITOR
   ADMIN
+  SUPERADMIN
 }
 
 enum UserStatus {
@@ -31,20 +33,93 @@ enum UserStatus {
 }
 
 model User {
-  id           String     @id @default(cuid())
-  email        String?    @unique
-  phone        String?    @unique
+  id        String     @id @default(cuid())
+  email     String?    @unique
+  phone     String?    @unique
+  firstName String?
+  lastName  String?
+  role      Role       @default(STUDENT)
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // --- administrator credentials (students authenticate via OTP only) ---
   passwordHash String?
-  firstName    String?
-  lastName    String?
-  role        Role       @default(STUDENT)
-  status      UserStatus @default(ACTIVE)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
 
-  auditLogs AuditLog[]
+  // --- student OTP login state ---
+  otpCodeHash        String?
+  otpExpiresAt       DateTime?
+  otpAttempts        Int      @default(0)
+  otpRequestCount    Int      @default(0)
+  otpLastRequestedAt DateTime?
 
+  // --- TOTP multi-factor (administrators) ---
+  // Secret is encrypted at rest with a key derived from APP_SECRET.
+  totpSecretEnc String?
+  totpEnabled    Boolean  @default(false)
+  totpLastUsedCounter BigInt?
+
+  // --- brute-force protection ---
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+
+  lastLoginAt DateTime?
+
+  sessions       Session[]
+  recoveryCodes  RecoveryCode[]
+  otpRequests    OtpRequest[]
+  auditLogs      AuditLog[]
+
+  @@index([role])
   @@map("users")
+}
+
+// One row per delivered OTP — separates delivery rate-limiting (per phone
+// and per IP over a sliding window) from the single active code on User,
+// and keeps an audit trail of OTP traffic without ever storing raw codes.
+model OtpRequest {
+  id        String   @id @default(cuid())
+  phone     String
+  ip        String?
+  createdAt DateTime @default(now())
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([phone, createdAt])
+  @@index([ip, createdAt])
+  @@map("otp_requests")
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ip         String?
+  userAgent  String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  codeHash  String    @unique
+  userId    String
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
+  @@map("recovery_codes")
 }
 
 model AuditLog {
