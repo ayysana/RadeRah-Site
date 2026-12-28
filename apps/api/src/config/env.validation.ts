@@ -39,6 +39,12 @@ export function parseCorsOrigins(corsOrigin: string): string[] {
  * The API refuses to start when the configuration is invalid (fail fast)
  * instead of failing later at runtime with cryptic errors.
  */
+
+export enum OtpDelivery {
+  None = 'none',
+  Console = 'console',
+}
+
 export class EnvironmentVariables {
   @IsEnum(NodeEnvironment)
   @IsOptional()
@@ -68,6 +74,38 @@ export class EnvironmentVariables {
       'DATABASE_URL must be a PostgreSQL connection string (postgres:// or postgresql://…)',
   })
   DATABASE_URL!: string;
+
+  /**
+   * Server-side secret used to key the HMACs that hash OTP codes,
+   * recovery codes and session-adjacent values, and to derive the key that
+   * encrypts TOTP secrets at rest. Required in every environment; at least
+   * 32 characters in production. Generate with e.g.
+   *   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   */
+  @IsString()
+  @IsNotEmpty()
+  APP_SECRET!: string;
+
+  /**
+   * How one-time passwords are delivered. "console" writes the code to the
+   * server log (local development only); the default "none" rejects delivery —
+   * production must integrate a real SMS gateway before enabling student
+   * login. OTP codes are never returned in HTTP responses.
+   */
+  @IsEnum(OtpDelivery)
+  @IsOptional()
+  OTP_DELIVERY: OtpDelivery = OtpDelivery.None;
+
+  /**
+   * Session lifetime in hours (default 7 days). Applies to the session
+   * cookie (Max-Age) and the server-side session record alike.
+   */
+  @IsInt()
+  @Min(1)
+  @Max(24 * 30)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SESSION_TTL_HOURS: number = 7 * 24;
 
   /**
    * Comma-separated list of allowed browser origins ("*" for development
@@ -121,6 +159,33 @@ export function validateEnvironment(
       'Environment variable validation failed:\n' +
         '  - CORS_ORIGIN="*" is not allowed in production. ' +
         'List the allowed origins explicitly.',
+    );
+  }
+
+  // The application secret keys every credential hash and the TOTP-secret
+  // encryption; a short or defaulted value must never reach production.
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    (validated.APP_SECRET.length < 32 || validated.APP_SECRET.startsWith('change-me-'))
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - APP_SECRET must be a non-placeholder secret of at least 32 characters in production ' +
+        '(generate with `node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"`).',
+    );
+  }
+
+  // OTP codes logged to the console are acceptable for local development
+  // only; production must not silently fall back to a channel that users
+  // cannot be authenticated through safely.
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.OTP_DELIVERY === OtpDelivery.Console
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - OTP_DELIVERY="console" is not allowed in production. ' +
+        'Integrate the SMS gateway first and keep the default "none".',
     );
   }
 

@@ -25,6 +25,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @raderah/web typecheck
+      - run: pnpm --filter @raderah/web test
       - run: pnpm --filter @raderah/web build
 
   api:
@@ -44,6 +45,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://raderah:raderah_ci@localhost:5432/raderah
+      E2E_DATABASE_URL: postgresql://raderah:raderah_ci@localhost:5432/raderah
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -58,8 +60,8 @@ jobs:
       - run: pnpm --filter @raderah/api lint
       - run: pnpm --filter @raderah/api typecheck
       - run: pnpm --filter @raderah/api test
-      - run: pnpm --filter @raderah/api test:e2e
       - run: pnpm --filter @raderah/api build
+      - run: pnpm --filter @raderah/api test:e2e
 
   audit:
     runs-on: ubuntu-latest
