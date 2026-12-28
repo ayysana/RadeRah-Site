@@ -184,7 +184,7 @@ export function totpVerify(
   for (
     let counter = currentCounter - TOTP_WINDOW;
     counter <= currentCounter + TOTP_WINDOW;
-    counter++++
+    counter++
   ) {
     if (counter < 0) continue;
     if (safeEqualStrings(hotp(secretBuffer, counter, TOTP_DIGITS), code)) {
