@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  api, ApiError, SESSION_EXPIRED_EVENT, type PublicUser,
+} from "./api";
+import {
   COURSES, SEMINARS, courseTotalVideos, jDate, money, num, uid,
   type Course, type FieldId, type Seminar,
 } from "./data";
@@ -11,18 +14,25 @@ export interface WalletTx {
   title: string;
   amount: number; /* مثبت = شارژ، منفی = خرید */
 }
+
+/**
+ * نمای محلی حساب. هویت و نقش کاربر از API واقعی می‌آید (نشست سمت سرور)؛
+ * موجودی کیف پول، دوره‌های خریداری‌شده و... تا فازهای بعدی که پرداخت و
+ * مدیریت دوره به بک‌اند وصل شود، دادهٔ نمایشی همین مرورگر است.
+ */
 export interface User {
-  id: string;
+  id: string; /* شناسهٔ کاربر در API */
   name: string;
   email: string;
-  pass: string;
-  role: "user" | "admin";
+  phone: string;
+  role: "user" | "admin"; /* نقش نمایشی برای UI (ادمین/سوپرادمین/ویراستار) */
+  totpEnabled: boolean;
   balance: number;
   blocked?: boolean;
   counselorId?: string;
-  enrolled: string[]; /* courseId[] */
-  seminars: string[]; /* seminarId[] */
-  watched: Record<string, string[]>; /* courseId -> videoIds */
+  enrolled: string[];
+  seminars: string[];
+  watched: Record<string, string[]>;
   history: WalletTx[];
   joined: number;
 }
@@ -59,7 +69,7 @@ export interface ContactMsg {
   date: number;
 }
 interface State {
-  users: User[];
+  users: User[]; /* دادهٔ نمایشی اعضا (بدون رمز) — پنل مدیریت تا فاز بعدی */
   currentId: string | null;
   courses: Course[];
   seminars: Seminar[];
@@ -68,50 +78,17 @@ interface State {
   messages: ContactMsg[];
 }
 
-/* ================= بذر داده ================= */
+/** وضعیت نشست: در حال بررسی | واردشده | مهمان */
+export type AuthStatus = "loading" | "authenticated" | "anonymous";
+
+/* ================= دادهٔ نمایشی (بدون رمز و اعتبارنامه) ================= */
 const NOW = Date.now();
 const seedUsers: User[] = [
-  {
-    id: "u-admin", name: "مدیر رَدِ راه", email: "admin@raderah.ir", pass: "admin123", role: "admin",
-    balance: 0, enrolled: [], seminars: [], watched: {}, history: [], joined: NOW - 400 * 864e5,
-  },
-  {
-    id: "u-demo", name: "نگار موسوی", email: "demo@raderah.ir", pass: "demo1234", role: "user",
-    balance: 1_850_000, counselorId: "c1", enrolled: ["c-med"], seminars: ["s-med", "s-cs", "s-dent"],
-    watched: { "c-med": ["v1", "v2", "v5", "v8"] },
-    history: [
-      { id: uid(), date: NOW - 20 * 864e5, title: "شارژ کیف پول", amount: 3_000_000 },
-      { id: uid(), date: NOW - 18 * 864e5, title: "خرید دورهٔ جامع پزشکی و علوم پایه", amount: -2_890_000 },
-      { id: uid(), date: NOW - 9 * 864e5, title: "هدیهٔ خوش‌آمدگویی", amount: 50_000 },
-      { id: uid(), date: NOW - 5 * 864e5, title: "شارژ کیف پول", amount: 1_690_000 },
-    ],
-    joined: NOW - 60 * 864e5,
-  },
-  {
-    id: "u-3", name: "امیرحسین تهرانی", email: "amir@sample.ir", pass: "123456", role: "user",
-    balance: 420_000, counselorId: "c2", enrolled: ["c-cs"], seminars: ["s-cs"],
-    watched: { "c-cs": ["v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"] },
-    history: [{ id: uid(), date: NOW - 30 * 864e5, title: "خرید دورهٔ مهندسی کامپیوتر", amount: -1_980_000 }],
-    joined: NOW - 90 * 864e5,
-  },
-  {
-    id: "u-4", name: "هانیه رضایی", email: "hanieh@sample.ir", pass: "123456", role: "user",
-    balance: 95_000, counselorId: "c3", enrolled: ["c-law"], seminars: ["s-law"],
-    watched: { "c-law": ["v42"] },
-    history: [{ id: uid(), date: NOW - 12 * 864e5, title: "خرید دورهٔ جامع حقوق", amount: -1_690_000 }],
-    joined: NOW - 120 * 864e5,
-  },
-  {
-    id: "u-5", name: "پارسا کریمی", email: "parsa@sample.ir", pass: "123456", role: "user",
-    balance: 2_300_000, enrolled: [], seminars: ["s-med"],
-    watched: {}, history: [{ id: uid(), date: NOW - 3 * 864e5, title: "شارژ کیف پول", amount: 2_300_000 }],
-    joined: NOW - 15 * 864e5,
-  },
-  {
-    id: "u-6", name: "غزل محمدی", email: "ghazal@sample.ir", pass: "123456", role: "user",
-    balance: 150_000, blocked: true, enrolled: [], seminars: [],
-    watched: {}, history: [], joined: NOW - 8 * 864e5,
-  },
+  { id: "u-demo", name: "نگار موسوی", email: "demo@raderah.ir", phone: "09120000001", role: "user", totpEnabled: false, balance: 1_850_000, counselorId: "c1", enrolled: ["c-med"], seminars: ["s-med", "s-cs", "s-dent"], watched: { "c-med": ["v1", "v2", "v5", "v8"] }, history: [{ id: uid(), date: NOW - 20 * 864e5, title: "شارژ کیف پول", amount: 3_000_000 }, { id: uid(), date: NOW - 18 * 864e5, title: "خرید دورهٔ جامع پزشکی و علوم پایه", amount: -2_890_000 }, { id: uid(), date: NOW - 9 * 864e5, title: "هدیهٔ خوش‌آمدگویی", amount: 50_000 }, { id: uid(), date: NOW - 5 * 864e5, title: "شارژ کیف پول", amount: 1_690_000 }], joined: NOW - 60 * 864e5 },
+  { id: "u-3", name: "امیرحسین تهرانی", email: "amir@sample.ir", phone: "09120000002", role: "user", totpEnabled: false, balance: 420_000, counselorId: "c2", enrolled: ["c-cs"], seminars: ["s-cs"], watched: { "c-cs": ["v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"] }, history: [{ id: uid(), date: NOW - 30 * 864e5, title: "خرید دورهٔ مهندسی کامپیوتر", amount: -1_980_000 }], joined: NOW - 90 * 864e5 },
+  { id: "u-4", name: "هانیه رضایی", email: "hanieh@sample.ir", phone: "09120000003", role: "user", totpEnabled: false, balance: 95_000, counselorId: "c3", enrolled: ["c-law"], seminars: ["s-law"], watched: { "c-law": ["v42"] }, history: [{ id: uid(), date: NOW - 12 * 864e5, title: "خرید دورهٔ جامع حقوق", amount: -1_690_000 }], joined: NOW - 120 * 864e5 },
+  { id: "u-5", name: "پارسا کریمی", email: "parsa@sample.ir", phone: "09120000004", role: "user", totpEnabled: false, balance: 2_300_000, enrolled: [], seminars: ["s-med"], watched: {}, history: [{ id: uid(), date: NOW - 3 * 864e5, title: "شارژ کیف پول", amount: 2_300_000 }], joined: NOW - 15 * 864e5 },
+  { id: "u-6", name: "غزل محمدی", email: "ghazal@sample.ir", phone: "09120000005", role: "user", totpEnabled: false, balance: 150_000, blocked: true, enrolled: [], seminars: [], watched: {}, history: [], joined: NOW - 8 * 864e5 },
 ];
 
 const seedReviews: Review[] = [
@@ -171,11 +148,19 @@ export interface Toast { id: string; msg: string; kind: "ok" | "err" | "info" }
 interface Ctx {
   state: State;
   user: User | null;
+  authStatus: AuthStatus;
   toasts: Toast[];
   toast: (msg: string, kind?: Toast["kind"]) => void;
-  login: (email: string, pass: string) => string | null;
-  signup: (name: string, email: string, pass: string) => string | null;
-  logout: () => void;
+
+  /* احراز هویت واقعی (API) */
+  refreshMe: () => Promise<void>;
+  requestOtp: (phone: string) => Promise<number>;
+  verifyOtp: (phone: string, code: string, name?: string) => Promise<PublicUser>;
+  adminLogin: (email: string, password: string, totpCode?: string) => Promise<PublicUser>;
+  mfaRecover: (email: string, recoveryCode: string) => Promise<PublicUser>;
+  logout: () => Promise<void>;
+
+  /* داده‌های نمایشی محلی (تا فازهای بعدی) */
   setProfile: (name: string, email: string) => void;
   addFunds: (amount: number) => void;
   enroll: (courseId: string) => boolean;
@@ -198,9 +183,15 @@ interface Ctx {
 
 const StoreCtx = createContext<Ctx | null>(null);
 
+/** نقش API → نقش نمایشی UI (پنل مدیریت برای همکاران) */
+const uiRole = (role: PublicUser["role"]): "user" | "admin" =>
+  role === "ADMIN" || role === "SUPERADMIN" || role === "EDITOR" ? "admin" : "user";
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(load);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [apiUser, setApiUser] = useState<PublicUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
 
   useEffect(() => {
     try {
@@ -208,10 +199,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch { /* حافظه پر */ }
   }, [state]);
 
-  const user = useMemo(
-    () => state.users.find((u) => u.id === state.currentId) ?? null,
-    [state.users, state.currentId],
-  );
+  /* بوت: نشست سمت سرور را بازیابی کن (کوکی HttpOnly) */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const { user: au } = await api.me();
+        setApiUser(au);
+        setAuthStatus("authenticated");
+      } catch {
+        setApiUser(null);
+        setAuthStatus("anonymous");
+      }
+    })();
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, []);
+
+  /* نشست منقضی یا باطل‌شده → هویت را بینداز و خبر بده */
+  useEffect(() => {
+    const onExpired = () => {
+      setApiUser(null);
+      setAuthStatus("anonymous");
+      setState((s) => ({ ...s, currentId: null }));
+      toast("نشست شما منقضی شد؛ دوباره وارد شو.", "info");
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, []);
+
+  const profileFor = (au: PublicUser): User =>
+    state.users.find((u) => u.id === `api-${au.id}`) ?? {
+      id: `api-${au.id}`,
+      name: au.name ?? "کاربر رَدِ راه",
+      email: au.email ?? "",
+      phone: au.phone ?? "",
+      role: uiRole(au.role),
+      totpEnabled: au.totpEnabled,
+      balance: 0,
+      enrolled: [],
+      seminars: [],
+      watched: {},
+      history: [],
+      joined: Date.now(),
+    };
+
+  const user = useMemo<User | null>(() => {
+    if (!apiUser) return null;
+    const base = profileFor(apiUser);
+    return {
+      ...base,
+      name: apiUser.name ?? base.name,
+      email: apiUser.email ?? base.email,
+      phone: apiUser.phone ?? base.phone,
+      role: uiRole(apiUser.role),
+      totpEnabled: apiUser.totpEnabled,
+    };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [apiUser, state.users]);
 
   const toast = (msg: string, kind: Toast["kind"] = "ok") => {
     const id = uid();
@@ -222,36 +266,86 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const patchUser = (id: string, fn: (u: User) => User) =>
     setState((s) => ({ ...s, users: s.users.map((u) => (u.id === id ? fn(u) : u)) }));
 
-  const value: Ctx = {
-    state, user, toasts, toast,
-
-    login: (email, pass) => {
-      const u = state.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
-      if (!u) return "کاربری با این ایمیل پیدا نشد.";
-      if (u.pass !== pass) return "رمز عبور اشتباه است.";
-      if (u.blocked) return "این حساب توسط مدیریت مسدود شده است.";
-      setState((s) => ({ ...s, currentId: u.id }));
-      toast(`خوش آمدی، ${u.name} 👋`);
-      return null;
-    },
-
-    signup: (name, email, pass) => {
-      if (state.users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase()))
-        return "این ایمیل قبلاً ثبت شده؛ وارد شو.";
-      const nu: User = {
-        id: uid(), name: name.trim(), email: email.trim().toLowerCase(), pass,
-        role: "user", balance: 50_000, enrolled: [], seminars: [], watched: {},
+  const attach = (au: PublicUser) => {
+    setApiUser(au);
+    setAuthStatus("authenticated");
+    setState((s) => {
+      const pid = `api-${au.id}`;
+      const exists = s.users.some((u) => u.id === pid);
+      if (exists) return { ...s, currentId: pid };
+      const profile: User = {
+        id: pid,
+        name: au.name ?? "کاربر رَدِ راه",
+        email: au.email ?? "",
+        phone: au.phone ?? "",
+        role: uiRole(au.role),
+        totpEnabled: au.totpEnabled,
+        balance: 50_000,
+        enrolled: [], seminars: [], watched: {},
         history: [{ id: uid(), date: Date.now(), title: "هدیهٔ خوش‌آمدگویی رَدِ راه", amount: 50_000 }],
         joined: Date.now(),
       };
-      setState((s) => ({ ...s, users: [...s.users, nu], currentId: nu.id }));
-      toast("حساب ساخته شد! ۵۰ هزار تومان هدیهٔ خوش‌آمدگویی گرفتی 🎁");
-      return null;
+      return { ...s, users: [...s.users, profile], currentId: pid };
+    });
+  };
+
+  const value: Ctx = {
+    state, user, authStatus, toasts, toast,
+
+    refreshMe: async () => {
+      try {
+        const { user: au } = await api.me();
+        setApiUser(au);
+        setAuthStatus("authenticated");
+      } catch {
+        setApiUser(null);
+        setAuthStatus("anonymous");
+      }
     },
 
-    logout: () => {
+    requestOtp: async (phone) => {
+      const { resendAfterMs } = await api.requestOtp(phone);
+      return resendAfterMs;
+    },
+
+    verifyOtp: async (phone, code, name) => {
+      const { user: au } = await api.verifyOtp(phone, code, name);
+      attach(au);
+      toast(`خوش آمدی، ${au.name ?? "دوست من"} 👋`);
+      return au;
+    },
+
+    adminLogin: async (email, password, totpCode) => {
+      try {
+        const { user: au } = await api.adminLogin(email, password, totpCode);
+        attach(au);
+        toast(`خوش آمدی، ${au.name ?? "مدیر"} 👋`);
+        return au;
+      } catch (e) {
+        // نیازمند کد دومرحله‌ای؟ همان خطا را عبور بده تا فرم کد را نشان دهد
+        if (e instanceof ApiError && (e.details as { mfaRequired?: boolean })?.mfaRequired) throw e;
+        toast(e instanceof Error ? e.message : "ورود ناموفق بود.", "err");
+        throw e;
+      }
+    },
+
+    mfaRecover: async (email, recoveryCode) => {
+      const { user: au } = await api.mfaRecover(email, recoveryCode);
+      attach(au);
+      toast("با کد بازیابی وارد شدی؛ حالا ورود دومرحله‌ای را دوباره فعال کن.", "info");
+      return au;
+    },
+
+    logout: async () => {
+      // state settles immediately so callers can navigate right away;
+      // the server-side revocation continues in the background
+      setApiUser(null);
+      setAuthStatus("anonymous");
       setState((s) => ({ ...s, currentId: null }));
       toast("از حساب خارج شدی.", "info");
+      try {
+        await api.logout();
+      } catch { /* نشست از قبل باطل است — مشکلی نیست */ }
     },
 
     setProfile: (name, email) => {
@@ -384,7 +478,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toast("سمینار ذخیره شد.");
     },
     delSeminar: (id) => {
-      setState((s) => ({ ...s, seminars: s.seminars.filter((x) => x.id !== id) }));
+      setState((s) => ({ ...s, seminars: s.seminars.filter((c) => c.id !== id) }));
       toast("سمینار حذف شد.", "info");
     },
 
@@ -396,7 +490,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     resetDemo: () => {
       localStorage.removeItem(LS_KEY);
       setState(seedState());
-      toast("داده‌های دمو بازنشانی شد.", "info");
+      toast("داده‌های نمایشی بازنشانی شد.", "info");
     },
   };
 
