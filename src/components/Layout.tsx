@@ -198,7 +198,7 @@ function Footer() {
         <div>
           <h4 className="font-display text-lg text-slate-100">دسترسی سریع</h4>
           <ul className="mt-4 space-y-2.5 text-sm text-slate-400">
-            {[NAV.slice(1), [{ to: "/contact", label: "ارتباط با ما" }]].flat().map((n) => (
+            {NAV.slice(1).map((n) => (
               <li key={n.to}>
                 <Link to={n.to} className="transition hover:text-turq">{n.label}</Link>
               </li>
