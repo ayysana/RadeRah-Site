@@ -388,28 +388,50 @@ describe('Authentication & authorization (e2e, real database)', () => {
       expect(lockedUser?.lockedUntil).not.toBeNull();
     });
 
-    it('recovers access with a one-time recovery code', async () => {
+    it.each(['EDITOR', 'ADMIN', 'SUPERADMIN'] as const)('rejects password-only login for %s without MFA', async (role) => {
+      await prisma.user.update({ where: { email }, data: { role, totpEnabled: false } });
+      await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN).send({ email, password }).expect(401);
+    });
+
+    it('restricts recovery until a new TOTP factor is verified', async () => {
+      const originalLogin = await request(app.getHttpServer()).post('/api/v1/auth/admin/login').set('Origin', ORIGIN)
+        .send({ email, password, totpCode: totpCode(secret) }).expect(200);
+      const originalCookies = originalLogin.headers['set-cookie'] as unknown as string[];
+      const originalCookie = `raderah_session=${valueOf(originalCookies, 'raderah_session')}`;
+      await request(app.getHttpServer()).post('/api/v1/auth/mfa/recover').set('Origin', ORIGIN)
+        .send({ email, password: 'incorrect-password', recoveryCode: 'abcd-efgh' }).expect(401);
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/recover')
         .set('Origin', ORIGIN)
-        .send({ email, recoveryCode: 'abcd-efgh' })
+        .send({ email, password, recoveryCode: 'abcd-efgh' })
         .expect(200);
 
       expect(res.body.user.email).toBe(email);
-
-      // TOTP is disabled after recovery — the next login is password-only
-      const login = await request(app.getHttpServer())
+      expect((await prisma.user.findUnique({ where: { email } }))?.totpEnabled).toBe(true);
+      await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', originalCookie).expect(401);
+      expect(await prisma.auditLog.count({ where: { action: 'auth.recovery_success' } })).toBe(1);
+      const cookies = res.headers['set-cookie'] as unknown as string[];
+      const cookie = `raderah_session=${valueOf(cookies, 'raderah_session')}; raderah_csrf=${valueOf(cookies, 'raderah_csrf')}`;
+      const csrf = valueOf(cookies, 'raderah_csrf');
+      await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(401);
+      await request(app.getHttpServer())
         .post('/api/v1/auth/admin/login')
         .set('Origin', ORIGIN)
         .send({ email, password })
-        .expect(200);
-      expect(login.body.user.totpEnabled).toBe(false);
+        .expect(401);
+
+      const setup = await request(app.getHttpServer()).post('/api/v1/auth/mfa/totp/setup')
+        .set('Origin', ORIGIN).set('Cookie', cookie).set('X-CSRF-Token', csrf).expect(200);
+      await request(app.getHttpServer()).post('/api/v1/auth/mfa/totp/enable')
+        .set('Origin', ORIGIN).set('Cookie', cookie).set('X-CSRF-Token', csrf)
+        .send({ code: totpCode(setup.body.secret) }).expect(200);
+      await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(200);
 
       // the consumed recovery code cannot be reused
       await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/recover')
         .set('Origin', ORIGIN)
-        .send({ email, recoveryCode: 'abcd-efgh' })
+        .send({ email, password, recoveryCode: 'abcd-efgh' })
         .expect(401);
     });
 
@@ -448,14 +470,12 @@ describe('Authentication & authorization (e2e, real database)', () => {
       const adminCookie = `raderah_session=${valueOf(adminCookies, 'raderah_session')}; raderah_csrf=${valueOf(adminCookies, 'raderah_csrf')}`;
       const adminCsrf = valueOf(adminCookies, 'raderah_csrf');
 
-      const setup = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/totp/setup')
         .set('Origin', ORIGIN)
         .set('Cookie', adminCookie)
         .set('X-CSRF-Token', adminCsrf)
-        .expect(200);
-      expect(setup.body.secret).toMatch(/^[A-Z2-7]{32}$/);
-      expect(setup.body.uri).toContain('otpauth://totp/');
+        .expect(403);
     });
   });
 

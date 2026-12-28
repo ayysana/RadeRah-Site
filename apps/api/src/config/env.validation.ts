@@ -88,7 +88,7 @@ export class EnvironmentVariables {
 
   /**
    * How one-time passwords are delivered. "console" writes the code to the
-   * server log (local development only); the default "none" discards it —
+   * server log (local development only); the default "none" rejects delivery —
    * production must integrate a real SMS gateway before enabling student
    * login. OTP codes are never returned in HTTP responses.
    */

@@ -1,0 +1,10 @@
+ALTER TABLE "users" ADD COLUMN "pendingTotpSecretEnc" TEXT,
+ADD COLUMN "authVersion" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "sessions" ADD COLUMN "mfaVerified" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "mfaEnrollment" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "authVersion" INTEGER NOT NULL DEFAULT 0;
+
+UPDATE "sessions" SET "revokedAt" = CURRENT_TIMESTAMP
+WHERE "revokedAt" IS NULL AND "userId" IN (
+  SELECT "id" FROM "users" WHERE "role" IN ('EDITOR', 'ADMIN', 'SUPERADMIN')
+);

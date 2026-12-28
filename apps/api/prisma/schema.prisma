@@ -56,12 +56,14 @@ model User {
   // --- TOTP multi-factor (administrators) ---
   // Secret is encrypted at rest with a key derived from APP_SECRET.
   totpSecretEnc String?
+  pendingTotpSecretEnc String?
   totpEnabled    Boolean  @default(false)
   totpLastUsedCounter BigInt?
 
   // --- brute-force protection ---
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
+  authVersion         Int       @default(0)
 
   lastLoginAt DateTime?
 
@@ -101,6 +103,9 @@ model Session {
   revokedAt  DateTime?
   ip         String?
   userAgent  String?
+  mfaVerified Boolean @default(false)
+  mfaEnrollment Boolean @default(false)
+  authVersion Int @default(0)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

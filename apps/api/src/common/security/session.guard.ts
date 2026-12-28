@@ -35,6 +35,15 @@ export class SessionGuard implements CanActivate {
       );
     }
 
+    if (resolved.user.role !== 'STUDENT') {
+      const enrollmentRoute = ['/api/v1/auth/mfa/totp/setup', '/api/v1/auth/mfa/totp/enable'].includes(request.path);
+      if (!resolved.user.totpEnabled || !resolved.session.mfaVerified) {
+        if (!resolved.session.mfaEnrollment || !enrollmentRoute) {
+          throw new UnauthorizedException('MFA verification required');
+        }
+      }
+    }
+
     request.user = {
       id: resolved.user.id,
       role: resolved.user.role,

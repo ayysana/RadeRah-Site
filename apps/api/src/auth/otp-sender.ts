@@ -1,12 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 
 /**
  * Delivery channel for one-time passwords. The production deployment
  * must integrate a real SMS gateway; until then "none" (the default)
- * discards the code — codes are never returned over HTTP, so student
- * login simply cannot complete until a gateway is wired. The "console"
+ * rejects delivery, so student login cannot complete until a gateway is
+ * wired. The "console"
  * channel logs the code for local development.
  */
 export interface OtpSender {
@@ -27,7 +27,7 @@ class ConsoleOtpSender implements OtpSender {
 @Injectable()
 class NoopOtpSender implements OtpSender {
   async send(): Promise<void> {
-    /* no delivery channel configured */
+    throw new ServiceUnavailableException('OTP delivery is not configured');
   }
 }
 
@@ -35,7 +35,8 @@ class NoopOtpSender implements OtpSender {
 export function otpSenderFactory(
   config: ConfigService<EnvironmentVariables, true>,
 ): OtpSender {
-  return config.get('OTP_DELIVERY', { infer: true }) === 'console'
+  return config.get('OTP_DELIVERY', { infer: true }) === 'console' &&
+    config.get('NODE_ENV', { infer: true }) !== 'production'
     ? new ConsoleOtpSender()
     : new NoopOtpSender();
 }

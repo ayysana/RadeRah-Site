@@ -15,6 +15,8 @@ export interface SessionContext {
     createdAt: Date;
     lastUsedAt: Date;
     expiresAt: Date;
+    mfaVerified: boolean;
+    mfaEnrollment: boolean;
   };
   user: {
     id: string;
@@ -24,6 +26,8 @@ export interface SessionContext {
     lastName: string | null;
     phone: string | null;
     email: string | null;
+    totpEnabled: boolean;
+    authVersion: number;
   };
 }
 
@@ -63,7 +67,8 @@ export class SessionService {
    */
   async createSession(
     userId: string,
-    context: { ip?: string; userAgent?: string } = {},
+    context: { ip?: string; userAgent?: string; mfaVerified?: boolean; mfaEnrollment?: boolean; authVersion?: number } = {},
+    client: Pick<PrismaService, 'session'> = this.prisma,
   ): Promise<{
     token: string;
     csrfToken: string;
@@ -78,15 +83,19 @@ export class SessionService {
     const token = generateToken(32);
     const csrfToken = generateToken(32);
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.ttlSeconds * 1000);
+    const ttlSeconds = context.mfaEnrollment ? 10 * 60 : this.ttlSeconds;
+    const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
 
-    await this.prisma.session.create({
+    await client.session.create({
       data: {
         tokenHash: sha256Hex(token),
         userId,
         expiresAt,
         ip: context.ip,
         userAgent: context.userAgent?.slice(0, 512),
+        mfaVerified: context.mfaVerified ?? false,
+        mfaEnrollment: context.mfaEnrollment ?? false,
+        authVersion: context.authVersion ?? 0,
       },
     });
 
@@ -98,7 +107,7 @@ export class SessionService {
         secure: this.isProduction,
         sameSite: 'lax',
         path: '/',
-        maxAge: this.ttlSeconds,
+        maxAge: ttlSeconds,
       },
     };
   }
@@ -118,6 +127,8 @@ export class SessionService {
             lastName: true,
             phone: true,
             email: true,
+            totpEnabled: true,
+            authVersion: true,
           },
         },
       },
@@ -127,6 +138,7 @@ export class SessionService {
     if (session.revokedAt) return null;
     if (session.expiresAt.getTime() <= Date.now()) return null;
     if (session.user.status === 'DISABLED') return null;
+    if (session.authVersion !== session.user.authVersion) return null;
 
     // Sliding "last used" bookkeeping, written at most once a minute so
     // authenticated requests do not turn into a write on every call.
@@ -146,6 +158,8 @@ export class SessionService {
         createdAt: session.createdAt,
         lastUsedAt: session.lastUsedAt,
         expiresAt: session.expiresAt,
+        mfaVerified: session.mfaVerified,
+        mfaEnrollment: session.mfaEnrollment,
       },
       user: session.user,
     };

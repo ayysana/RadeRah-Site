@@ -7,6 +7,11 @@ export class RecoverDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(12)
+  @MaxLength(200)
+  password!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(40)
   recoveryCode!: string;
 }

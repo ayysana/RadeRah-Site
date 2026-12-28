@@ -117,16 +117,20 @@ variables.
 
 ## Authentication (Phase 1)
 
-- **Students** sign in with a one-time password sent to their Iranian
+- **Students** can sign in with a one-time password sent to their Iranian
   mobile number (any `+98`/`09xx`/Persian-digit format is normalized to
   `98XXXXXXXXXX`). OTP codes are 6 digits, valid **5 minutes**, single-use,
   hashed (HMAC-SHA256 keyed with `APP_SECRET` — raw codes are never stored),
   capped at 5 wrong attempts, and rate-limited per phone (60 s cooldown,
   5/hour) and per IP (30/hour).
+- **SMS delivery is not implemented.** With the default `OTP_DELIVERY=none`,
+  OTP requests fail; `console` is for development and rejected in production.
+  Student login requires a real SMS provider before production use.
 - **Staff** (editor/admin/superadmin) sign in with an email + Argon2id
-  password plus a TOTP second factor (any authenticator app). Ten one-time
-  recovery codes are issued when TOTP is enabled; each works once and
-  disables the lost factor. Five failed passwords lock the account for
+  password and a mandatory TOTP second factor. Ten one-time recovery codes
+  are issued at enrollment. Recovery requires the password and a code,
+  revokes existing sessions, and permits only enrollment until a new TOTP
+  factor is verified. Five failed attempts lock the account for
   15 minutes.
 - **Sessions** are server-side: 256-bit random tokens delivered as HttpOnly
   (+ `Secure` in production) cookies; only their SHA-256 hash is stored.
@@ -151,7 +155,7 @@ their sessions) when re-run with the same email.
 
 - `/login` → tab **دانشجو**: phone → OTP code → dashboard (auto-registers
   first-time phones; the name is captured on `/signup`).
-- `/login` → tab **کارکنان**: email + password → TOTP prompt when enabled →
+- `/login` → tab **کارکنان**: email + password → TOTP prompt →
   admin panel. The recovery-code path is offered on the same form.
 - `RequireAuth` guards `/dashboard` and `/admin` (admin-only); expired
   sessions surface a toast and return the user to the login page.

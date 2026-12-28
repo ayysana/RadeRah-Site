@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ApiError, type PublicUser } from "../lib/api";
+import { api, ApiError, type PublicUser } from "../lib/api";
 import { useStore } from "../lib/store";
 import { IcArrow, IcCheck, IcLogo, IcShield, IcSpark } from "../lib/ui";
 
@@ -66,7 +66,7 @@ const fa = (v: string | number): string => String(v).replace(/[0-9]/g, (d) => "�
 
 export function Login() {
   const nav = useNavigate();
-  const { requestOtp, verifyOtp, adminLogin, mfaRecover, toast } = useStore();
+  const { requestOtp, verifyOtp, adminLogin, mfaRecover, refreshMe, toast } = useStore();
   const [tab, setTab] = useState<"student" | "staff">("student");
 
   /* --- دانشجو: ورود با کد یک‌بارمصرف --- */
@@ -121,6 +121,8 @@ export function Login() {
   const [mfaStep, setMfaStep] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
+  const [enrollmentSecret, setEnrollmentSecret] = useState("");
+  const [newRecoveryCodes, setNewRecoveryCodes] = useState<string[]>([]);
 
   const staffLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -128,8 +130,17 @@ export function Login() {
     setBusy(true);
     try {
       if (recoveryMode) {
-        const au = await mfaRecover(email.trim(), recoveryCode.trim().toUpperCase());
-        afterAuth(au);
+        if (enrollmentSecret) {
+          const result = await api.mfaEnable(totp.trim());
+          setNewRecoveryCodes(result.recoveryCodes);
+          setEnrollmentSecret("");
+          await refreshMe();
+          return;
+        }
+        await mfaRecover(email.trim(), pass, recoveryCode.trim().toUpperCase());
+        const setup = await api.mfaSetup();
+        setEnrollmentSecret(setup.secret);
+        setTotp("");
         return;
       }
       const au = await adminLogin(email.trim(), pass, totp.trim() || undefined);
@@ -243,15 +254,29 @@ export function Login() {
       ) : (
         <form onSubmit={staffLogin} className="mt-6 space-y-4">
           <ErrBanner err={err} />
+          {newRecoveryCodes.length > 0 ? (
+            <div className="space-y-3 text-sm text-slate-200">
+              <p>کدهای بازیابی جدید را اکنون در مکانی امن ذخیره کن؛ دوباره نمایش داده نمی‌شوند.</p>
+              <p dir="ltr">{newRecoveryCodes.join(" · ")}</p>
+              <button type="button" className="btn-saff w-full" onClick={() => nav("/admin")}>ادامه</button>
+            </div>
+          ) : enrollmentSecret ? (
+            <>
+              <p className="text-sm text-slate-200">این کلید را در برنامه احراز هویت وارد کن:</p>
+              <p dir="ltr" className="break-all text-turq">{enrollmentSecret}</p>
+              <input value={totp} onChange={(e) => setTotp(e.target.value)} className="inp" dir="ltr" inputMode="numeric" maxLength={6} placeholder="کد شش رقمی" required />
+              <SubmitBtn busy={busy}>تأیید و فعال‌سازی</SubmitBtn>
+            </>
+          ) : (<>
           <label className="block">
             <span className="mb-1.5 block text-xs font-bold text-slate-400">ایمیل سازمانی</span>
             <input value={email} onChange={(e) => setEmail(e.target.value)} className="inp" dir="ltr" placeholder="you@raderah.ir" required />
           </label>
           {recoveryMode ? (
-            <label className="block">
+            <><label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-400">رمز عبور</span><input type="password" value={pass} onChange={(e) => setPass(e.target.value)} className="inp" required /></label><label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-400">کد بازیابی</span>
               <input value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} className="inp" dir="ltr" placeholder="XXXX-XXXX" required />
-            </label>
+            </label></>
           ) : (
             <>
               <label className="block">
@@ -279,6 +304,7 @@ export function Login() {
               {recoveryMode ? "بازگشت به ورود با رمز" : "دسترسی به اپلیکیشن دومرحله‌ای نداری؟ با کد بازیابی وارد شو"}
             </button>
           </div>
+          </>)}
         </form>
       )}
 

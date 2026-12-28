@@ -113,11 +113,14 @@ export const api = {
       body: { email, password, totpCode },
     }),
 
-  mfaRecover: (email: string, recoveryCode: string) =>
+  mfaRecover: (email: string, password: string, recoveryCode: string) =>
     request<{ user: PublicUser }>("/auth/mfa/recover", {
       method: "POST",
-      body: { email, recoveryCode },
+      body: { email, password, recoveryCode },
     }),
+
+  mfaSetup: () => request<{ secret: string; uri: string }>("/auth/mfa/totp/setup", { method: "POST" }),
+  mfaEnable: (code: string) => request<{ recoveryCodes: string[] }>("/auth/mfa/totp/enable", { method: "POST", body: { code } }),
 
   logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
 };

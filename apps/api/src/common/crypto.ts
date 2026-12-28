@@ -222,6 +222,6 @@ export function generateTotpSecret(): string {
 
 /** Generates a human-friendly recovery code: 2 groups of 5 base32 chars. */
 export function generateRecoveryCode(): string {
-  const raw = base32Encode(randomBytes(5)); // 8 chars
-  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+  const raw = base32Encode(randomBytes(10));
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`;
 }

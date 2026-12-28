@@ -67,7 +67,7 @@ describe('digests and tokens', () => {
   });
 
   it('generateRecoveryCode has the expected shape', () => {
-    expect(generateRecoveryCode()).toMatch(/^[A-Z2-7]{4}-[A-Z2-7]{4}$/);
+    expect(generateRecoveryCode()).toMatch(/^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}$/);
   });
 
   it('generateTotpSecret is 32 base32 chars (160 bits)', () => {

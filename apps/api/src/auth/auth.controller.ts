@@ -92,6 +92,7 @@ export class AuthController {
   ) {
     const profile = await this.auth.recover(
       dto.email,
+      dto.password,
       dto.recoveryCode,
       request,
       response,
@@ -150,9 +151,10 @@ export class AuthController {
   @UseGuards(SessionGuard, RolesGuard)
   async startTotpEnrollment(
     @CurrentUser() user: CurrentUserType,
+    @CurrentUser('session') session: { id: string },
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.auth.startTotpEnrollment(user.id, request);
+    return this.auth.startTotpEnrollment(user.id, session.id, request);
   }
 
   /** Completes enrollment and returns recovery codes exactly once. */
@@ -162,9 +164,10 @@ export class AuthController {
   @UseGuards(SessionGuard, RolesGuard)
   async enableTotp(
     @CurrentUser() user: CurrentUserType,
+    @CurrentUser('session') session: { id: string },
     @Body() dto: TotpEnableDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.auth.enableTotp(user.id, dto.code, request);
+    return this.auth.enableTotp(user.id, session.id, dto.code, request);
   }
 }

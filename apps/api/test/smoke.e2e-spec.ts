@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { encryptSecret, generateTotpSecret, totpCode } from '../src/common/crypto.js';
 
 /**
  * Black-box smoke test: boots the *compiled* production server
@@ -23,6 +24,7 @@ const PORT = 4100 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'smoke-test-password-1234';
+const TOTP_SECRET = generateTotpSecret();
 
 describe('Server smoke (real process, real HTTP)', () => {
   let server: ReturnType<typeof spawn>;
@@ -46,6 +48,8 @@ describe('Server smoke (real process, real HTTP)', () => {
       data: {
         email,
         role: 'ADMIN',
+        totpEnabled: true,
+        totpSecretEnc: encryptSecret(process.env.APP_SECRET!, TOTP_SECRET).ciphertext,
         passwordHash: await hash(PASSWORD, {
           algorithm: 2,
           memoryCost: 512,
@@ -110,7 +114,7 @@ describe('Server smoke (real process, real HTTP)', () => {
     const badOriginLogin = await fetch(`${BASE}/api/v1/auth/admin/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
-      body: JSON.stringify({ email, password: PASSWORD }),
+      body: JSON.stringify({ email, password: PASSWORD, totpCode: totpCode(TOTP_SECRET) }),
     });
     expect(badOriginLogin.status).toBe(403);
 
@@ -122,7 +126,7 @@ describe('Server smoke (real process, real HTTP)', () => {
     const login = await fetch(`${BASE}/api/v1/auth/admin/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
-      body: JSON.stringify({ email, password: PASSWORD }),
+      body: JSON.stringify({ email, password: PASSWORD, totpCode: totpCode(TOTP_SECRET) }),
     });
     expect(login.status).toBe(200);
     expect((await login.json()).user.role).toBe('ADMIN');

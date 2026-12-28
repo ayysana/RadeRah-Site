@@ -157,7 +157,7 @@ interface Ctx {
   requestOtp: (phone: string) => Promise<number>;
   verifyOtp: (phone: string, code: string, name?: string) => Promise<PublicUser>;
   adminLogin: (email: string, password: string, totpCode?: string) => Promise<PublicUser>;
-  mfaRecover: (email: string, recoveryCode: string) => Promise<PublicUser>;
+  mfaRecover: (email: string, password: string, recoveryCode: string) => Promise<PublicUser>;
   logout: () => Promise<void>;
 
   /* داده‌های نمایشی محلی (تا فازهای بعدی) */
@@ -329,10 +329,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     },
 
-    mfaRecover: async (email, recoveryCode) => {
-      const { user: au } = await api.mfaRecover(email, recoveryCode);
-      attach(au);
-      toast("با کد بازیابی وارد شدی؛ حالا ورود دومرحله‌ای را دوباره فعال کن.", "info");
+    mfaRecover: async (email, password, recoveryCode) => {
+      const { user: au } = await api.mfaRecover(email, password, recoveryCode);
       return au;
     },
 

@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
@@ -77,8 +76,6 @@ function toProfile(user: {
  */
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
@@ -249,17 +246,21 @@ export class AuthService {
       );
     }
 
-    // ---- TOTP factor ----
-    if (user.totpEnabled) {
-      const validCode = totpCode && (await this.verifyTotpCode(user, totpCode));
-      if (!validCode) {
-        throw new UnauthorizedException({
-          statusCode: 401,
-          message: 'کد تأیید دو مرحله‌ای الزامی است.',
-          error: 'Unauthorized',
-          mfaRequired: true,
-        });
+    const validCode = user.totpEnabled && totpCode && (await this.verifyTotpCode(user, totpCode));
+    if (!validCode) {
+      if (totpCode) {
+        const attempts = user.failedLoginAttempts + 1;
+        await this.prisma.user.update({ where: { id: user.id }, data: {
+          failedLoginAttempts: attempts,
+          ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}),
+        } });
       }
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'کد تأیید دو مرحله‌ای الزامی است.',
+        error: 'Unauthorized',
+        mfaRequired: true,
+      });
     }
 
     const updated = await this.prisma.user.update({
@@ -274,6 +275,8 @@ export class AuthService {
     const session = await this.sessions.createSession(user.id, {
       ip: request.ip,
       userAgent: request.headers['user-agent'],
+      mfaVerified: true,
+      authVersion: user.authVersion,
     });
     this.attachSessionCookies(response, session);
 
@@ -297,18 +300,20 @@ export class AuthService {
    */
   async startTotpEnrollment(
     userId: string,
+    sessionId: string,
     request: AuthenticatedRequest,
   ): Promise<{ secret: string; uri: string }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException();
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, userId, mfaEnrollment: true, revokedAt: null, expiresAt: { gt: new Date() } } });
+    if (!session) throw new ForbiddenException('MFA recovery required');
 
     const secret = generateTotpSecret();
     const { ciphertext } = encryptSecret(this.appSecret, secret);
     await this.prisma.user.update({
       where: { id: userId },
       data: {
-        totpSecretEnc: ciphertext,
-        ...(user.totpEnabled ? { totpEnabled: false } : {}),
+        pendingTotpSecretEnc: ciphertext,
       },
     });
 
@@ -330,40 +335,54 @@ export class AuthService {
    */
   async enableTotp(
     userId: string,
+    sessionId: string,
     code: string,
     request: AuthenticatedRequest,
   ): Promise<{ recoveryCodes: string[] }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.totpSecretEnc) {
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, userId, mfaEnrollment: true, revokedAt: null, expiresAt: { gt: new Date() } } });
+    if (!session || !user?.pendingTotpSecretEnc) {
       throw new ConflictException(
         'ابتدا مرحلهٔ اول فعال‌سازی را انجام دهید.',
       );
     }
 
-    const secret = decryptSecret(this.appSecret, user.totpSecretEnc)
+    const secret = decryptSecret(this.appSecret, user.pendingTotpSecretEnc)
       .plaintext;
     const counter = totpVerify(secret, code);
     if (counter === null) {
+      const attempts = user.failedLoginAttempts + 1;
+      await this.prisma.user.update({ where: { id: userId }, data: { failedLoginAttempts: attempts,
+        ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}) } });
+      if (attempts >= LOGIN_LOCKOUT_ATTEMPTS) await this.sessions.revokeSession(sessionId);
       throw new UnauthorizedException('کد تأیید نامعتبر است.');
     }
 
     const codes = Array.from({ length: 10 }, () => generateRecoveryCode());
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: userId },
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: userId, pendingTotpSecretEnc: user.pendingTotpSecretEnc },
         data: {
           totpEnabled: true,
+          totpSecretEnc: user.pendingTotpSecretEnc,
+          pendingTotpSecretEnc: null,
           totpLastUsedCounter: BigInt(counter),
+          failedLoginAttempts: 0,
+          lockedUntil: null,
         },
-      }),
-      this.prisma.recoveryCode.deleteMany({ where: { userId } }),
-      this.prisma.recoveryCode.createMany({
+      });
+      if (updated.count !== 1) throw new UnauthorizedException();
+      const upgraded = await tx.session.updateMany({ where: { id: sessionId, userId, mfaEnrollment: true, revokedAt: null, expiresAt: { gt: new Date() } }, data: { mfaVerified: true, mfaEnrollment: false } });
+      if (upgraded.count !== 1) throw new UnauthorizedException();
+      await tx.session.updateMany({ where: { userId, id: { not: sessionId }, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.recoveryCode.deleteMany({ where: { userId } });
+      await tx.recoveryCode.createMany({
         data: codes.map((c) => ({
           userId,
           codeHash: hmacHex(this.appSecret, `rc:${c.toUpperCase()}`),
         })),
-      }),
-    ]);
+      });
+    });
 
     await this.audit.record('auth.totp_enabled', {
       userId,
@@ -399,26 +418,23 @@ export class AuthService {
       return false; // code already used — reject replay
     }
 
-    await this.prisma.user
-      .update({
-        where: { id: user.id },
-        data: { totpLastUsedCounter: BigInt(counter) },
-      })
-      .catch((error) => {
-        this.logger.error(`totp counter update failed: ${String(error)}`);
-      });
-    return true;
+    const updated = await this.prisma.user.updateMany({
+      where: { id: user.id, totpSecretEnc: user.totpSecretEnc, totpEnabled: true,
+        OR: [{ totpLastUsedCounter: null }, { totpLastUsedCounter: { lt: BigInt(counter) } }] },
+      data: { totpLastUsedCounter: BigInt(counter) },
+    });
+    return updated.count === 1;
   }
 
   /* --------------------------- recovery --------------------------- */
 
   /**
-   * MFA recovery with a one-time code: signs the administrator in with a
-   * new session and disables TOTP (the authenticator was lost — the UI
-   * guides re-enrollment). Recovery codes are invalidated on use.
+   * A password and one-time recovery code issue an enrollment-only session.
+   * The existing factor remains enabled until its replacement is verified.
    */
   async recover(
     email: string,
+    password: string,
     recoveryCode: string,
     request: AuthenticatedRequest,
     response: Response,
@@ -427,19 +443,24 @@ export class AuthService {
       where: { email },
       include: { recoveryCodes: { where: { usedAt: null } } },
     });
-    if (!user || !STAFF_ROLES.includes(user.role)) {
+    if (!user || !STAFF_ROLES.includes(user.role) || !user.passwordHash || !user.totpEnabled) {
       throw new UnauthorizedException('کد بازیابی نامعتبر است.');
     }
     if (user.status === 'DISABLED') {
       throw new ForbiddenException('این حساب توسط مدیریت مسدود شده است.');
     }
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) throw new UnauthorizedException('کد بازیابی نامعتبر است.');
+    const passwordOk = await verify(user.passwordHash, password).catch(() => false);
 
     const normalized = recoveryCode.trim().toUpperCase();
     const codeHash = hmacHex(this.appSecret, `rc:${normalized}`);
     const match = user.recoveryCodes.find((rc) =>
       safeEqualStrings(rc.codeHash, codeHash),
     );
-    if (!match) {
+    if (!match || !passwordOk) {
+      const attempts = user.failedLoginAttempts + 1;
+      await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginAttempts: attempts,
+        ...(attempts >= LOGIN_LOCKOUT_ATTEMPTS ? { lockedUntil: new Date(Date.now() + LOGIN_LOCKOUT_MS) } : {}) } });
       await this.audit.record('auth.recovery_failed', {
         userId: user.id,
         entityType: 'user',
@@ -450,33 +471,17 @@ export class AuthService {
       throw new UnauthorizedException('کد بازیابی نامعتبر است.');
     }
 
-    await this.prisma.$transaction([
-      this.prisma.recoveryCode.update({
-        where: { id: match.id },
-        data: { usedAt: new Date() },
-      }),
-      this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          totpEnabled: false,
-          totpSecretEnc: null,
-          totpLastUsedCounter: null,
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-          lastLoginAt: new Date(),
-        },
-      }),
-      // invalidate every existing session — the device that lost MFA
-      // should re-authenticate deliberately
-      this.prisma.session.updateMany({
-        where: { userId: user.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
-
-    const session = await this.sessions.createSession(user.id, {
-      ip: request.ip,
-      userAgent: request.headers['user-agent'],
+    const session = await this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({ where: { id: user.id }, data: { pendingTotpSecretEnc: null, failedLoginAttempts: 0, lockedUntil: null, authVersion: { increment: 1 } } });
+      const consumed = await tx.recoveryCode.updateMany({ where: { id: match.id, usedAt: null }, data: { usedAt: new Date() } });
+      if (consumed.count !== 1) throw new UnauthorizedException('کد بازیابی نامعتبر است.');
+      await tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      return this.sessions.createSession(user.id, {
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+        mfaEnrollment: true,
+        authVersion: updatedUser.authVersion,
+      }, tx);
     });
     this.attachSessionCookies(response, session);
 
@@ -488,7 +493,7 @@ export class AuthService {
       metadata: { email },
     });
 
-    return toProfile({ ...user, totpEnabled: false });
+    return toProfile(user);
   }
 
   /* --------------------------- sessions --------------------------- */
