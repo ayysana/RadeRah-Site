@@ -2,40 +2,46 @@ import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from './env.validation.js';
 import { parseCorsOrigins, validateEnvironment } from './env.validation.js';
 
+const APP_SECRET = 'a'.repeat(64);
+const DB = 'postgresql://user:pass@localhost:5432/raderah';
+
 describe('validateEnvironment', () => {
   it('accepts a valid configuration and coerces types', () => {
     const result = validateEnvironment({
       NODE_ENV: 'production',
       PORT: '4000',
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+      APP_SECRET,
+      DATABASE_URL: DB,
     });
 
     expect(result.NODE_ENV).toBe('production');
     expect(result.PORT).toBe(4000);
-    expect(result.DATABASE_URL).toBe(
-      'postgresql://user:pass@localhost:5432/raderah',
-    );
+    expect(result.DATABASE_URL).toBe(DB);
   });
 
   it('applies safe defaults for optional variables', () => {
     const result = validateEnvironment({
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+      APP_SECRET,
+      DATABASE_URL: DB,
     });
 
     expect(result.NODE_ENV).toBe('development');
     expect(result.PORT).toBe(4000);
     expect(result.CORS_ORIGIN).toBe('http://localhost:3000');
+    expect(result.OTP_DELIVERY).toBe('none');
+    expect(result.SESSION_TTL_HOURS).toBe(7 * 24);
   });
 
   it('rejects a missing DATABASE_URL', () => {
-    expect(() => validateEnvironment({})).toThrow(/DATABASE_URL/);
+    expect(() => validateEnvironment({ APP_SECRET })).toThrow(/DATABASE_URL/);
   });
 
   it('rejects an invalid NODE_ENV', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'staging',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/NODE_ENV/);
   });
@@ -44,13 +50,14 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         PORT: 'not-a-port',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/PORT/);
   });
 
   it('rejects an empty DATABASE_URL', () => {
-    expect(() => validateEnvironment({ DATABASE_URL: '' })).toThrow(
+    expect(() => validateEnvironment({ APP_SECRET, DATABASE_URL: '' })).toThrow(
       /DATABASE_URL/,
     );
   });
@@ -58,6 +65,7 @@ describe('validateEnvironment', () => {
   it('rejects a non-postgresql DATABASE_URL', () => {
     expect(() =>
       validateEnvironment({
+        APP_SECRET,
         DATABASE_URL: 'mysql://user:pass@localhost:3306/raderah',
       }),
     ).toThrow(/DATABASE_URL/);
@@ -65,9 +73,87 @@ describe('validateEnvironment', () => {
 
   it('accepts both postgres:// and postgresql:// schemes', () => {
     const short = validateEnvironment({
+      APP_SECRET,
       DATABASE_URL: 'postgres://user:pass@localhost:5432/raderah',
     });
     expect(short.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/raderah');
+  });
+
+  it('rejects a missing APP_SECRET', () => {
+    expect(() => validateEnvironment({ DATABASE_URL: DB })).toThrow(/APP_SECRET/);
+  });
+
+  it('rejects an empty APP_SECRET', () => {
+    expect(() =>
+      validateEnvironment({ APP_SECRET: '', DATABASE_URL: DB }),
+    ).toThrow(/APP_SECRET/);
+  });
+
+  it('rejects a short APP_SECRET in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET: 'too-short',
+        DATABASE_URL: DB,
+      }),
+    ).toThrow(/APP_SECRET/);
+  });
+
+  it('accepts a short APP_SECRET outside production (e.g. local sandboxes)', () => {
+    const result = validateEnvironment({
+      NODE_ENV: 'development',
+      APP_SECRET: 'dev-secret',
+      DATABASE_URL: DB,
+    });
+    expect(result.APP_SECRET).toBe('dev-secret');
+  });
+
+  it('rejects OTP_DELIVERY="console" in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        OTP_DELIVERY: 'console',
+      }),
+    ).toThrow(/OTP_DELIVERY/);
+  });
+
+  it('allows OTP_DELIVERY="console" outside production', () => {
+    const result = validateEnvironment({
+      NODE_ENV: 'development',
+        APP_SECRET,
+      DATABASE_URL: DB,
+      OTP_DELIVERY: 'console',
+    });
+    expect(result.OTP_DELIVERY).toBe('console');
+  });
+
+  it('rejects an unknown OTP_DELIVERY value', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        OTP_DELIVERY: 'sms',
+      }),
+    ).toThrow(/OTP_DELIVERY/);
+  });
+
+  it('coerces SESSION_TTL_HOURS and bounds it', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      SESSION_TTL_HOURS: '48',
+    });
+    expect(result.SESSION_TTL_HOURS).toBe(48);
+
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SESSION_TTL_HOURS: '0',
+      }),
+    ).toThrow(/SESSION_TTL_HOURS/);
   });
 
   it('rejects CORS_ORIGIN="*" in production', () => {
@@ -75,7 +161,8 @@ describe('validateEnvironment', () => {
       validateEnvironment({
         NODE_ENV: 'production',
         CORS_ORIGIN: '*',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/CORS_ORIGIN/);
   });
@@ -84,7 +171,8 @@ describe('validateEnvironment', () => {
     const result = validateEnvironment({
       NODE_ENV: 'development',
       CORS_ORIGIN: '*',
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+      APP_SECRET,
+      DATABASE_URL: DB,
     });
     expect(result.CORS_ORIGIN).toBe('*');
   });
@@ -94,7 +182,8 @@ describe('validateEnvironment', () => {
       validateEnvironment({
         NODE_ENV: 'production',
         CORS_ORIGIN: ' * ',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/CORS_ORIGIN/);
   });
@@ -104,7 +193,8 @@ describe('validateEnvironment', () => {
       validateEnvironment({
         NODE_ENV: 'production',
         CORS_ORIGIN: 'https://raderah.example, * ',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/CORS_ORIGIN/);
   });
@@ -113,7 +203,8 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         CORS_ORIGIN: '   ',
-        DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+        APP_SECRET,
+        DATABASE_URL: DB,
       }),
     ).toThrow(/CORS_ORIGIN/);
   });
@@ -123,7 +214,8 @@ describe('validateEnvironment', () => {
       NODE_ENV: 'production',
       CORS_ORIGIN:
         '  https://raderah.example ,  https://www.raderah.example  ',
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+      APP_SECRET,
+      DATABASE_URL: DB,
     });
 
     // the stored value is the trimmed string …
@@ -141,7 +233,8 @@ describe('validateEnvironment', () => {
     const result = validateEnvironment({
       NODE_ENV: 'development',
       CORS_ORIGIN: ' * ',
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/raderah',
+      APP_SECRET,
+      DATABASE_URL: DB,
     });
 
     expect(result.CORS_ORIGIN).toBe('*');
