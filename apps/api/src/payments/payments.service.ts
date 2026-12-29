@@ -13,15 +13,20 @@ import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminSettingsService } from '../admin/admin-settings.service.js';
 import { NotificationService } from '../notifications/notification.service.js';
-import { faAmount, faDigits } from '../common/jalali.js';
+import { faAmount, faDigits, formatJalaliDateTime } from '../common/jalali.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import {
+  ConsultationBookingStatus,
+  ConsultationSlotStatus,
   CourseStatus,
+  DiscountType,
   EnrollmentStatus,
   OrderStatus,
   PaymentStatus,
   RefundStatus,
+  SeminarRegistrationStatus,
+  SeminarStatus,
   SpotPlayerLicenseStatus,
 } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -39,6 +44,12 @@ import type {
 } from './dto/payment.dto.js';
 
 const ORDER_INCLUDE = {
+  items: { orderBy: { createdAt: 'asc' } },
+  payments: { orderBy: { createdAt: 'desc' } },
+  invoice: true,
+} satisfies Prisma.OrderInclude;
+
+const BOOKING_ORDER_INCLUDE = {
   items: { orderBy: { createdAt: 'asc' } },
   payments: { orderBy: { createdAt: 'desc' } },
   invoice: true,
@@ -126,6 +137,25 @@ export class PaymentsService {
 
   /* ============================== orders ============================== */
 
+  /**
+   * Public checkout preview of a discount code (Phase 13): the computed
+   * discount for a given amount, without claiming any usage. Errors are the
+   * same Persian messages the order endpoint produces.
+   */
+  async previewDiscount(rawCode: string, amount: number) {
+    const { row, amount: discount } = await this.validateDiscount(
+      rawCode,
+      Math.max(Math.floor(amount), 0),
+    );
+    return {
+      code: row.code,
+      type: row.type,
+      value: row.value,
+      discount,
+      total: Math.max(Math.floor(amount) - discount, 0),
+    };
+  }
+
   async createOrder(
     userId: string,
     dto: CreateOrderDto,
@@ -180,7 +210,10 @@ export class PaymentsService {
     });
 
     const subtotal = courses.reduce((sum, course) => sum + course.price, 0);
-    const discount = 0;
+    const discountRow = dto.discountCode
+      ? await this.validateDiscount(dto.discountCode.trim(), subtotal)
+      : null;
+    const discount = discountRow ? discountRow.amount : 0;
     const total = Math.max(subtotal - discount, 0);
     const orderNumber = await this.generateOrderNumber();
     const ttlMinutes = this.config.get('PAYMENT_ORDER_TTL_MINUTES', { infer: true });
@@ -195,6 +228,9 @@ export class PaymentsService {
 
     const defaultExpiry = await this.defaultExpiry();
     const createdId = await this.prisma.$transaction(async (tx) => {
+      if (discountRow) {
+        await this.claimDiscount(tx, discountRow.row);
+      }
       const created = await tx.order.create({
         data: {
           orderNumber,
@@ -205,6 +241,8 @@ export class PaymentsService {
           total,
           currency: 'IRT',
           idempotencyKey,
+          discountCodeId: discountRow?.row.id ?? null,
+          discountCodeCode: discountRow?.row.code ?? null,
           paidAt: total === 0 ? new Date() : null,
           expiresAt,
           items: {
@@ -277,6 +315,351 @@ export class PaymentsService {
     return this.serializeOrder(order);
   }
 
+  /* ==================== Phase 12: consultation bookings ==================== */
+
+  /**
+   * Reserves a consultation slot for a student. Creates a PENDING booking
+   * (consuming one seat of the slot capacity while the order is payable)
+   * and a single-item order. A zero-priced slot confirms immediately.
+   */
+  async createConsultationOrder(
+    userId: string,
+    input: { slotId: string; grade?: string; note?: string },
+    rawIdempotencyKey?: string,
+  ) {
+    const idempotencyKey = this.normalizeIdempotencyKey(rawIdempotencyKey);
+    if (idempotencyKey) {
+      const existing = await this.prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: BOOKING_ORDER_INCLUDE,
+      });
+      if (existing) {
+        if (existing.userId !== userId) {
+          throw new ConflictException('کلید یکتای سفارش قبلاً استفاده شده است.');
+        }
+        const booking = await this.prisma.consultationBooking.findFirst({
+          where: { userId, slotId: input.slotId },
+        });
+        return { booking: booking ?? null, order: this.serializeOrder(existing) };
+      }
+    }
+
+    const slot = await this.prisma.consultationSlot.findUnique({
+      where: { id: input.slotId },
+      include: { consultant: true },
+    });
+    if (!slot) throw new NotFoundException('زمان مشاوره پیدا نشد.');
+    if (slot.consultant.isActive === false) {
+      throw new BadRequestException('این مشاور در حال حاضر فعال نیست.');
+    }
+    if (slot.status !== ConsultationSlotStatus.OPEN) {
+      throw new BadRequestException('این زمان توسط مشاور بسته شده است.');
+    }
+    if (slot.startsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('زمان این جلسه گذشته است؛ زمان دیگری انتخاب کن.');
+    }
+    const existingBooking = await this.prisma.consultationBooking.findFirst({
+      where: {
+        userId,
+        slotId: slot.id,
+        status: { in: [ConsultationBookingStatus.PENDING, ConsultationBookingStatus.CONFIRMED] },
+      },
+    });
+    if (existingBooking) {
+      throw new ConflictException('تو همین زمان را رزرو کرده‌ای؛ وضعیت آن را در داشبورد ببین.');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { firstName: true, lastName: true, phone: true, email: true },
+    });
+    const subtotal = slot.price;
+    const total = Math.max(subtotal, 0);
+    const title = `جلسهٔ مشاوره با ${slot.consultant.name} — ${formatJalaliDateTime(slot.startsAt)}`;
+    const orderNumber = await this.generateOrderNumber();
+    const ttlMinutes = this.config.get('PAYMENT_ORDER_TTL_MINUTES', { infer: true });
+    const expiresAt = total > 0 ? new Date(Date.now() + ttlMinutes * 60_000) : null;
+
+    const { bookingId, orderId } = await this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent bookings of the same slot, then re-check the
+      // capacity inside the transaction (row lock, see audit cb202e5).
+      await tx.$queryRaw`SELECT "id" FROM "consultation_slots" WHERE "id" = ${slot.id} FOR UPDATE`;
+      const taken = await tx.consultationBooking.count({
+        where: {
+          slotId: slot.id,
+          status: {
+            in: [ConsultationBookingStatus.PENDING, ConsultationBookingStatus.CONFIRMED],
+          },
+        },
+      });
+      if (taken >= slot.capacity) {
+        throw new ConflictException('ظرفیت این زمان در همین لحظه تکمیل شد؛ زمان دیگری انتخاب کن.');
+      }
+      const booking = await tx.consultationBooking.create({
+        data: {
+          userId,
+          slotId: slot.id,
+          status: total === 0 ? ConsultationBookingStatus.CONFIRMED : ConsultationBookingStatus.PENDING,
+          grade: input.grade?.trim().slice(0, 40) || null,
+          note: input.note?.trim().slice(0, 1000) || null,
+        },
+      });
+      const order = await tx.order.create({
+        data: {
+          orderNumber,
+          userId,
+          status: total === 0 ? OrderStatus.PAID : OrderStatus.PENDING,
+          subtotal,
+          discount: 0,
+          total,
+          currency: 'IRT',
+          idempotencyKey,
+          paidAt: total === 0 ? new Date() : null,
+          expiresAt,
+          items: {
+            create: {
+              consultationBookingId: booking.id,
+              title,
+              unitPrice: slot.price,
+              quantity: 1,
+            },
+          },
+        },
+      });
+      if (total === 0) {
+        await tx.invoice.create({
+          data: {
+            orderId: order.id,
+            invoiceNumber: `INV-${orderNumber}`,
+            snapshot: this.buildInvoiceSnapshot({
+              orderNumber,
+              user,
+              items: [{ courseId: null, title, unitPrice: slot.price, quantity: 1 }],
+              subtotal,
+              discount: 0,
+              total,
+              payment: null,
+            }) as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return { bookingId: booking.id, orderId: order.id };
+    });
+
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: BOOKING_ORDER_INCLUDE,
+    });
+    const booking = await this.prisma.consultationBooking.findUniqueOrThrow({
+      where: { id: bookingId },
+      include: { slot: { include: { consultant: true } } },
+    });
+
+    await this.audit.record('consultation.booked', {
+      userId,
+      entityType: 'consultation_booking',
+      entityId: booking.id,
+      metadata: { slotId: slot.id, orderNumber, total },
+    });
+    if (booking.status === ConsultationBookingStatus.CONFIRMED) {
+      await this.safeNotify(
+        'consultation.booked',
+        userId,
+        { session: title },
+        'consultation_booking',
+        booking.id,
+      );
+    }
+
+    return { booking, order: this.serializeOrder(order) };
+  }
+
+  /** Cancels a student's own unpaid booking together with its order. */
+  async cancelBookingOrder(bookingId: string, userId: string) {
+    const item = await this.prisma.orderItem.findUnique({
+      where: { consultationBookingId: bookingId },
+      select: { orderId: true },
+    });
+    if (item && item.orderId) {
+      const order = await this.prisma.order.findFirst({
+        where: { id: item.orderId, userId },
+        select: { id: true },
+      });
+      if (order) {
+        await this.cancelOrder(userId, order.id);
+      }
+    }
+  }
+
+  /* ====================== Phase 12: seminar registration ====================== */
+
+  /**
+   * Registers a student for a seminar. Mirrors consultation bookings: a
+   * PENDING registration holds one seat while the order is payable and a
+   * zero-total order confirms immediately.
+   */
+  async createSeminarOrder(userId: string, seminarId: string, rawIdempotencyKey?: string) {
+    const idempotencyKey = this.normalizeIdempotencyKey(rawIdempotencyKey);
+    if (idempotencyKey) {
+      const existing = await this.prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: BOOKING_ORDER_INCLUDE,
+      });
+      if (existing) {
+        if (existing.userId !== userId) {
+          throw new ConflictException('کلید یکتای سفارش قبلاً استفاده شده است.');
+        }
+        const registration = await this.prisma.seminarRegistration.findFirst({
+          where: { userId, seminarId },
+        });
+        return { registration: registration ?? null, order: this.serializeOrder(existing) };
+      }
+    }
+
+    const seminar = await this.prisma.seminar.findUnique({ where: { id: seminarId } });
+    if (!seminar) throw new NotFoundException('سمینار پیدا نشد.');
+    if (seminar.status !== SeminarStatus.PUBLISHED) {
+      throw new BadRequestException('ثبت‌نام در این سمینار باز نیست.');
+    }
+    if (seminar.endsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('این سمینار پایان یافته است.');
+    }
+    const existingRegistration = await this.prisma.seminarRegistration.findFirst({
+      where: {
+        userId,
+        seminarId: seminar.id,
+        status: {
+          in: [SeminarRegistrationStatus.PENDING, SeminarRegistrationStatus.CONFIRMED],
+        },
+      },
+    });
+    if (existingRegistration) {
+      throw new ConflictException('تو در این سمینار ثبت‌نام کرده‌ای؛ وضعیت آن را در داشبورد ببین.');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { firstName: true, lastName: true, phone: true, email: true },
+    });
+    const subtotal = seminar.price;
+    const total = Math.max(subtotal, 0);
+    const title = `سمینار ${seminar.title} — ${formatJalaliDateTime(seminar.startsAt)}`;
+    const orderNumber = await this.generateOrderNumber();
+    const ttlMinutes = this.config.get('PAYMENT_ORDER_TTL_MINUTES', { infer: true });
+    const expiresAt = total > 0 ? new Date(Date.now() + ttlMinutes * 60_000) : null;
+
+    const { registrationId, orderId } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "seminars" WHERE "id" = ${seminar.id} FOR UPDATE`;
+      const taken = await tx.seminarRegistration.count({
+        where: {
+          seminarId: seminar.id,
+          status: {
+            in: [SeminarRegistrationStatus.PENDING, SeminarRegistrationStatus.CONFIRMED],
+          },
+        },
+      });
+      if (taken >= seminar.capacity) {
+        throw new ConflictException('ظرفیت این سمینار تکمیل است.');
+      }
+      const registration = await tx.seminarRegistration.create({
+        data: {
+          userId,
+          seminarId: seminar.id,
+          status: total === 0 ? SeminarRegistrationStatus.CONFIRMED : SeminarRegistrationStatus.PENDING,
+        },
+      });
+      const order = await tx.order.create({
+        data: {
+          orderNumber,
+          userId,
+          status: total === 0 ? OrderStatus.PAID : OrderStatus.PENDING,
+          subtotal,
+          discount: 0,
+          total,
+          currency: 'IRT',
+          idempotencyKey,
+          paidAt: total === 0 ? new Date() : null,
+          expiresAt,
+          items: {
+            create: {
+              seminarRegistrationId: registration.id,
+              title,
+              unitPrice: seminar.price,
+              quantity: 1,
+            },
+          },
+        },
+      });
+      if (total === 0) {
+        await tx.invoice.create({
+          data: {
+            orderId: order.id,
+            invoiceNumber: `INV-${orderNumber}`,
+            snapshot: this.buildInvoiceSnapshot({
+              orderNumber,
+              user,
+              items: [{ courseId: null, title, unitPrice: seminar.price, quantity: 1 }],
+              subtotal,
+              discount: 0,
+              total,
+              payment: null,
+            }) as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return { registrationId: registration.id, orderId: order.id };
+    });
+
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: BOOKING_ORDER_INCLUDE,
+    });
+    const registration = await this.prisma.seminarRegistration.findUniqueOrThrow({
+      where: { id: registrationId },
+      include: { seminar: true },
+    });
+
+    await this.audit.record('seminar.registered', {
+      userId,
+      entityType: 'seminar_registration',
+      entityId: registration.id,
+      metadata: { seminarId: seminar.id, orderNumber, total },
+    });
+    if (registration.status === SeminarRegistrationStatus.CONFIRMED) {
+      await this.safeNotify(
+        'seminar.registered',
+        userId,
+        { seminarTitle: seminar.title, seminarTime: formatJalaliDateTime(seminar.startsAt) },
+        'seminar_registration',
+        registration.id,
+      );
+    }
+
+    return { registration, order: this.serializeOrder(order) };
+  }
+
+  /** Cancels a student's own unpaid seminar registration with its order. */
+  async cancelSeminarOrder(registrationId: string, userId: string) {
+    const registration = await this.prisma.seminarRegistration.findFirst({
+      where: { id: registrationId, userId },
+      select: { id: true },
+    });
+    if (!registration) throw new NotFoundException('ثبت‌نام پیدا نشد.');
+    const item = await this.prisma.orderItem.findUnique({
+      where: { seminarRegistrationId: registration.id },
+      select: { orderId: true },
+    });
+    if (item?.orderId) {
+      const order = await this.prisma.order.findFirst({
+        where: { id: item.orderId, userId },
+        select: { id: true },
+      });
+      if (order) {
+        await this.cancelOrder(userId, order.id);
+      }
+    }
+  }
+
   async listMyOrders(userId: string, query: QueryOrdersDto) {
     const options = pageOptions(query.page, query.limit);
     const where: Prisma.OrderWhereInput = { userId };
@@ -329,6 +712,10 @@ export class PaymentsService {
         where: { orderId: order.id, status: PaymentStatus.INITIATED },
         data: { status: PaymentStatus.CANCELED, errorMessage: 'order_canceled' },
       });
+      await this.releaseOrderItems(tx, order, { includeConfirmed: false });
+      if (order.discountCodeId) {
+        await this.releaseDiscount(tx, order.discountCodeId);
+      }
       return tx.order.update({
         where: { id: order.id },
         data: { status: OrderStatus.CANCELED },
@@ -372,9 +759,15 @@ export class PaymentsService {
       throw new BadRequestException('این سفارش قابل پرداخت نیست.');
     }
     if (order.expiresAt && order.expiresAt.getTime() < Date.now()) {
-      await this.prisma.order.update({
-        where: { id: order.id },
-        data: { status: OrderStatus.FAILED },
+      await this.prisma.$transaction(async (tx) => {
+        await this.releaseOrderItems(tx, order, { includeConfirmed: false });
+        if (order.discountCodeId) {
+          await this.releaseDiscount(tx, order.discountCodeId);
+        }
+        await tx.order.update({
+          where: { id: order.id },
+          data: { status: OrderStatus.FAILED },
+        });
       });
       throw new BadRequestException(
         'مهلت پرداخت این سفارش تمام شده است؛ لطفاً سفارش جدیدی ایجاد کن.',
@@ -649,23 +1042,46 @@ export class PaymentsService {
         },
       });
       for (const item of payment.order.items) {
-        if (!item.courseId) continue;
-        await tx.enrollment.upsert({
-          where: {
-            userId_courseId: {
+        if (item.courseId) {
+          await tx.enrollment.upsert({
+            where: {
+              userId_courseId: {
+                userId: payment.order.userId,
+                courseId: item.courseId,
+              },
+            },
+            create: {
               userId: payment.order.userId,
               courseId: item.courseId,
+              status: EnrollmentStatus.ACTIVE,
+              source: 'PURCHASE',
+              expiresAt: defaultExpiry,
             },
-          },
-          create: {
-            userId: payment.order.userId,
-            courseId: item.courseId,
-            status: EnrollmentStatus.ACTIVE,
-            source: 'PURCHASE',
-            expiresAt: defaultExpiry,
-          },
-          update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
-        });
+            update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
+          });
+          continue;
+        }
+        // Phase 12: paid consultation bookings and seminar seats confirm now.
+        if (item.consultationBookingId) {
+          await tx.consultationBooking.updateMany({
+            where: {
+              id: item.consultationBookingId,
+              userId: payment.order.userId,
+              status: ConsultationBookingStatus.PENDING,
+            },
+            data: { status: ConsultationBookingStatus.CONFIRMED },
+          });
+        }
+        if (item.seminarRegistrationId) {
+          await tx.seminarRegistration.updateMany({
+            where: {
+              id: item.seminarRegistrationId,
+              userId: payment.order.userId,
+              status: SeminarRegistrationStatus.PENDING,
+            },
+            data: { status: SeminarRegistrationStatus.CONFIRMED },
+          });
+        }
       }
       await tx.invoice.upsert({
         where: { orderId: payment.orderId },
@@ -735,7 +1151,7 @@ export class PaymentsService {
    * Delivery failures never affect the paid order.
    */
   private async notifyPaymentSuccess(
-    payment: { id: string; amount: number; order: { userId: string; items: Array<{ courseId: string | null; title: string }> } },
+    payment: { id: string; amount: number; order: { userId: string; items: Array<{ courseId: string | null; consultationBookingId: string | null; seminarRegistrationId: string | null; title: string }> } },
     orderNumber: string,
     refId: string | null,
   ): Promise<void> {
@@ -748,18 +1164,35 @@ export class PaymentsService {
         entityId: payment.id,
       });
       for (const item of payment.order.items) {
-        if (!item.courseId) continue;
-        await this.notifications.enqueueAndDispatch({
-          templateKey: 'course.access',
-          userId: payment.order.userId,
-          variables: {
-            courseTitle: item.title,
-            expiry: '',
-            deviceLimit: faDigits(this.config.get('SPOTPLAYER_DEVICE_LIMIT', { infer: true })),
-          },
-          entityType: 'payment',
-          entityId: payment.id,
-        });
+        if (item.courseId) {
+          await this.notifications.enqueueAndDispatch({
+            templateKey: 'course.access',
+            userId: payment.order.userId,
+            variables: {
+              courseTitle: item.title,
+              expiry: '',
+              deviceLimit: faDigits(this.config.get('SPOTPLAYER_DEVICE_LIMIT', { infer: true })),
+            },
+            entityType: 'payment',
+            entityId: payment.id,
+          });
+        } else if (item.consultationBookingId) {
+          await this.safeNotify(
+            'consultation.booked',
+            payment.order.userId,
+            { session: item.title },
+            'payment',
+            payment.id,
+          );
+        } else if (item.seminarRegistrationId) {
+          await this.safeNotify(
+            'seminar.registered',
+            payment.order.userId,
+            { seminarTitle: item.title, seminarTime: item.title },
+            'payment',
+            payment.id,
+          );
+        }
       }
     } catch (error) {
       this.logger.warn(`Payment notification failed: ${String(error)}`);
@@ -989,6 +1422,9 @@ export class PaymentsService {
           data: { status: SpotPlayerLicenseStatus.REVOKED, revokedAt: new Date() },
         });
       }
+      if (revokeAccess) {
+        await this.releaseOrderItems(tx, payment.order, { includeConfirmed: true });
+      }
     });
 
     // Best-effort revocation on the SpotPlayer side; local access is
@@ -1107,6 +1543,130 @@ export class PaymentsService {
   }
 
   /* ============================== helpers ============================== */
+
+  /**
+   * Cancels the seminar registrations / consultation bookings that an order
+   * bought. With `includeConfirmed` a refund also revokes already-confirmed
+   * seats; otherwise only unpaid (PENDING) seats are released, which frees
+   * their capacity and lets other students book.
+   */
+  private async releaseOrderItems(
+    tx: Prisma.TransactionClient,
+    order: { id: string; userId: string; items: Array<{ seminarRegistrationId: string | null; consultationBookingId: string | null }> },
+    options: { includeConfirmed: boolean },
+  ): Promise<void> {
+    const statuses = options.includeConfirmed
+      ? [SeminarRegistrationStatus.PENDING, SeminarRegistrationStatus.CONFIRMED]
+      : [SeminarRegistrationStatus.PENDING];
+    const bookingStatuses = options.includeConfirmed
+      ? [ConsultationBookingStatus.PENDING, ConsultationBookingStatus.CONFIRMED]
+      : [ConsultationBookingStatus.PENDING];
+    const now = new Date();
+    for (const item of order.items) {
+      if (item.seminarRegistrationId) {
+        await tx.seminarRegistration.updateMany({
+          where: {
+            id: item.seminarRegistrationId,
+            userId: order.userId,
+            status: { in: statuses },
+          },
+          data: { status: SeminarRegistrationStatus.CANCELED, canceledAt: now },
+        });
+      }
+      if (item.consultationBookingId) {
+        await tx.consultationBooking.updateMany({
+          where: {
+            id: item.consultationBookingId,
+            userId: order.userId,
+            status: { in: bookingStatuses },
+          },
+          data: { status: ConsultationBookingStatus.CANCELED, canceledAt: now },
+        });
+      }
+    }
+  }
+
+  /** Validates a discount code against an amount without claiming usage. */
+  private async validateDiscount(rawCode: string, amount: number) {
+    const code = rawCode.trim().toUpperCase();
+    const row = await this.prisma.discountCode.findUnique({ where: { code } });
+    if (!row || !row.isActive) {
+      throw new BadRequestException('کد تخفیف معتبر نیست.');
+    }
+    if (row.expiresAt && row.expiresAt.getTime() < Date.now()) {
+      throw new BadRequestException('این کد تخفیف منقضی شده است.');
+    }
+    if (row.maxUses > 0 && row.usedCount >= row.maxUses) {
+      throw new BadRequestException('ظرفیت استفاده از این کد تخفیف تکمیل شده است.');
+    }
+    if (amount < row.minAmount) {
+      throw new BadRequestException(
+        `این کد تخفیف برای سفارش‌های از ${faAmount(row.minAmount)} تومان معتبر است.`,
+      );
+    }
+    const discount =
+      row.type === DiscountType.PERCENT
+        ? Math.floor((amount * row.value) / 100)
+        : row.value;
+    return { row, amount: Math.min(Math.max(discount, 0), amount) };
+  }
+
+  /**
+   * Atomically claims one use of a discount code inside the order
+   * transaction. A concurrent order that exhausted `maxUses` in the
+   * meantime sees zero updated rows and loses its claim.
+   */
+  private async claimDiscount(
+    tx: Prisma.TransactionClient,
+    row: { id: string; maxUses: number; expiresAt: Date | null },
+  ): Promise<void> {
+    const expiresOk = row.expiresAt
+      ? { expiresAt: { gte: new Date() } }
+      : {};
+    const claimed = await tx.discountCode.updateMany({
+      where: {
+        id: row.id,
+        isActive: true,
+        ...expiresOk,
+        OR: [{ maxUses: 0 }, { usedCount: { lt: row.maxUses } }],
+      },
+      data: { usedCount: { increment: 1 } },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException(
+        'ظرفیت استفاده از این کد تخفیف همین حالا تکمیل شد؛ بدون کد ادامه بده.',
+      );
+    }
+  }
+
+  /** Returns a claimed use when an order is canceled or expires unpaid. */
+  private async releaseDiscount(tx: Prisma.TransactionClient, discountCodeId: string) {
+    await tx.discountCode.update({
+      where: { id: discountCodeId },
+      data: { usedCount: { decrement: 1 } },
+    }).catch(() => undefined);
+  }
+
+  /** Fire-and-forget notification; delivery never blocks the order flow. */
+  private async safeNotify(
+    templateKey: string,
+    userId: string,
+    variables: Record<string, string>,
+    entityType: string,
+    entityId: string,
+  ): Promise<void> {
+    try {
+      await this.notifications.enqueueAndDispatch({
+        templateKey,
+        userId,
+        variables,
+        entityType,
+        entityId,
+      });
+    } catch (error) {
+      this.logger.warn(`Notification ${templateKey} failed: ${String(error)}`);
+    }
+  }
 
   private async failPayment(
     payment: { id: string; orderId: string },
@@ -1287,6 +1847,7 @@ export class PaymentsService {
       total: order.total,
       currency: order.currency,
       paymentMethod: order.paymentMethod,
+      discountCode: order.discountCodeCode,
       paidAt: order.paidAt,
       expiresAt: order.expiresAt,
       createdAt: order.createdAt,
@@ -1294,6 +1855,15 @@ export class PaymentsService {
       items: order.items.map((item) => ({
         id: item.id,
         courseId: item.courseId,
+        seminarRegistrationId: item.seminarRegistrationId,
+        consultationBookingId: item.consultationBookingId,
+        kind: item.courseId
+          ? 'COURSE'
+          : item.seminarRegistrationId
+            ? 'SEMINAR'
+            : item.consultationBookingId
+              ? 'CONSULTATION'
+              : 'OTHER',
         title: item.title,
         unitPrice: item.unitPrice,
         quantity: item.quantity,

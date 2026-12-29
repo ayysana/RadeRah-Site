@@ -2,7 +2,13 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { CourseField, CourseStatus } from '../generated/prisma/enums.js';
+import {
+  ConsultationFormat,
+  ConsultationSlotStatus,
+  CourseField,
+  CourseStatus,
+  SeminarStatus,
+} from '../generated/prisma/enums.js';
 
 /**
  * Idempotent database seed.
@@ -10,8 +16,9 @@ import { CourseField, CourseStatus } from '../generated/prisma/enums.js';
  *   pnpm --filter @raderah/api db:seed
  *
  * Loads the preserved Persian course catalog (titles, descriptions,
- * instructors, sections and lessons) into the database. Re-running the
- * script updates existing rows by slug and never duplicates content.
+ * instructors, sections and lessons) into the database, plus the Phase 12
+ * booking catalog (consultants, schedules and seminars). Re-running the
+ * script updates existing rows by slug/name and never duplicates content.
  */
 
 interface SeedLesson {
@@ -178,6 +185,138 @@ export async function seedCatalog(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/* ======================= Phase 12: booking catalog ======================= */
+
+interface SeedConsultant {
+  name: string;
+  field: 'EXP' | 'MATH' | 'HUM';
+  rank: string;
+  yearsOfExperience: number;
+  sessionsCount: number;
+  rating: number;
+  price: number;
+  bio: string;
+  tags: string[];
+}
+interface SeedSeminar {
+  slug: string;
+  title: string;
+  field: 'EXP' | 'MATH' | 'HUM';
+  teacherName: string;
+  teacherBio: string;
+  intro: string;
+  agenda: Array<{ t: string; d: string }>;
+  startInDays: number;
+  startHour: number;
+  durationMinutes: number;
+  capacity: number;
+  price: number;
+}
+interface BookingSeed {
+  consultants: SeedConsultant[];
+  slotTimes: string[];
+  slotDays: number;
+  seminars: SeedSeminar[];
+}
+
+function loadBookingSeed(): BookingSeed {
+  const url = new URL('../../prisma/seed/booking.seed.json', import.meta.url);
+  return JSON.parse(readFileSync(url, 'utf8')) as BookingSeed;
+}
+
+/** Local-time helper so seeded schedules read naturally in Tehran. */
+function atLocalTime(daysFromNow: number, hour: number, minute = 0): Date {
+  const base = new Date();
+  base.setDate(base.getDate() + daysFromNow);
+  base.setHours(hour, minute, 0, 0);
+  return base;
+}
+
+/**
+ * Seeds consultants, a rolling two-week schedule for each of them and the
+ * seminar catalog. Idempotent: consultants upsert by name, seminars by slug
+ * and slots by (consultantId, startsAt) — re-running never duplicates.
+ */
+export async function seedBooking(prisma: PrismaClient): Promise<void> {
+  const data = loadBookingSeed();
+
+  // Consultants.
+  const consultantIds = new Map<string, string>();
+  for (const consultant of data.consultants) {
+    const existing = await prisma.consultant.findFirst({ where: { name: consultant.name } });
+    const fields = {
+      name: consultant.name,
+      field: consultant.field,
+      rank: consultant.rank,
+      yearsOfExperience: consultant.yearsOfExperience,
+      sessionsCount: consultant.sessionsCount,
+      rating: consultant.rating,
+      price: consultant.price,
+      bio: consultant.bio,
+      tags: consultant.tags,
+      isActive: true,
+    };
+    const row = existing
+      ? await prisma.consultant.update({ where: { id: existing.id }, data: fields })
+      : await prisma.consultant.create({ data: fields });
+    consultantIds.set(consultant.name, row.id);
+  }
+
+  // Rolling schedule: `slotDays` days × `slotTimes` times per consultant.
+  // Past times are skipped so the schedule always stays in the future.
+  for (const [name, consultantId] of consultantIds) {
+    const consultant = data.consultants.find((c) => c.name === name)!;
+    for (let day = 1; day <= data.slotDays; day += 1) {
+      for (const [index, time] of data.slotTimes.entries()) {
+        const [hour, minute] = time.split(':').map(Number);
+        const startsAt = atLocalTime(day, hour, minute);
+        if (startsAt.getTime() <= Date.now()) continue;
+        // Give each consultant a realistic, non-identical schedule.
+        if ((day + index) % 3 === 0) continue;
+        await prisma.consultationSlot.upsert({
+          where: { consultantId_startsAt: { consultantId, startsAt } },
+          update: { price: consultant.price, status: ConsultationSlotStatus.OPEN },
+          create: {
+            consultantId,
+            startsAt,
+            durationMinutes: 60,
+            format: (day + index) % 7 === 0 ? ConsultationFormat.INPERSON : ConsultationFormat.ONLINE,
+            capacity: 1,
+            price: consultant.price,
+            status: ConsultationSlotStatus.OPEN,
+          },
+        });
+      }
+    }
+  }
+
+  // Seminars.
+  for (const seminar of data.seminars) {
+    const startsAt = atLocalTime(seminar.startInDays, seminar.startHour);
+    const endsAt = new Date(startsAt.getTime() + seminar.durationMinutes * 60_000);
+    const fields = {
+      title: seminar.title,
+      field: seminar.field,
+      teacherName: seminar.teacherName,
+      teacherBio: seminar.teacherBio,
+      intro: seminar.intro,
+      agenda: seminar.agenda,
+      startsAt,
+      endsAt,
+      durationMinutes: seminar.durationMinutes,
+      capacity: seminar.capacity,
+      price: seminar.price,
+      status: SeminarStatus.PUBLISHED,
+      publishedAt: startsAt,
+    };
+    await prisma.seminar.upsert({
+      where: { slug: seminar.slug },
+      update: fields,
+      create: { slug: seminar.slug, ...fields },
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -188,7 +327,8 @@ async function main(): Promise<void> {
   });
   try {
     await seedCatalog(prisma);
-    console.log('Seed completed: course catalog is up to date.');
+    await seedBooking(prisma);
+    console.log('Seed completed: course catalog and booking catalog are up to date.');
   } finally {
     await prisma.$disconnect();
   }

@@ -9,6 +9,9 @@
 //
 // Phase 6: administration (system settings; audit log listing; staff management).
 // Phase 7: notifications (transactional outbox + Persian templates).
+// Phase 12: consultation scheduling (consultants, slots, bookings) and
+//           seminars with capacity-controlled registration.
+// Phase 13: CMS pages, banners and discount codes.
 
 generator client {
   provider = "prisma-client"
@@ -70,6 +73,58 @@ enum ContentCategoryKind {
 enum FileAccess {
   PUBLIC
   ENROLLED
+}
+
+// ==================== Phase 12: consultations & seminars ====================
+
+enum ConsultationFormat {
+  ONLINE
+  INPERSON
+}
+
+enum ConsultationSlotStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum ConsultationBookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELED
+  COMPLETED
+  NO_SHOW
+}
+
+enum SeminarStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum SeminarRegistrationStatus {
+  PENDING
+  CONFIRMED
+  CANCELED
+  ATTENDED
+}
+
+// ==================== Phase 13: CMS & discounts ====================
+
+enum CmsPageStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum BannerPosition {
+  HOME_HERO
+  HOME_STRIP
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
 }
 
 enum OrderStatus {
@@ -158,6 +213,13 @@ model User {
   // --- Phase 7: notifications ---
   notifications NotificationLog[]
   supportRequests SupportRequest[]
+
+  // --- Phase 12: consultations & seminars ---
+  consultationBookings ConsultationBooking[]
+  seminarRegistrations SeminarRegistration[]
+
+  // --- Phase 13: discounts ---
+  discountsCreated DiscountCode[] @relation("DiscountCreator")
 
   @@index([role])
   @@map("users")
@@ -533,6 +595,11 @@ model Order {
   currency       String      @default("IRT")
   paymentMethod  String?
   idempotencyKey String?     @unique
+  // Phase 13: applied discount code (kept even if the code is later deleted;
+  // the code itself is snapshotted in `discountCodeCode`).
+  discountCodeId   String?       @unique
+  discountCode     DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  discountCodeCode String?
   paidAt         DateTime?
   expiresAt      DateTime?
   createdAt      DateTime    @default(now())
@@ -553,6 +620,13 @@ model OrderItem {
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   courseId  String?
   course    Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  // Phase 12: an order line may buy a seminar seat (linked to the buyer's
+  // registration row, not the seminar itself — every seat has its own item)
+  // or a consultation session.
+  seminarRegistrationId String?              @unique
+  seminarRegistration   SeminarRegistration? @relation(fields: [seminarRegistrationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  consultationBookingId String?            @unique
+  consultationBooking   ConsultationBooking? @relation(fields: [consultationBookingId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   title     String
   unitPrice Int
   quantity  Int      @default(1)
@@ -739,4 +813,189 @@ model SupportRequest {
   @@index([kind, createdAt])
   @@index([userId])
   @@map("support_requests")
+}
+
+// ==================== Phase 12: consultations & seminars ====================
+
+// A counsellor whose session can be booked through the site. Prices are
+// copied onto each slot at creation so later edits never change the price
+// of an already-published schedule.
+model Consultant {
+  id               String      @id @default(cuid())
+  name             String
+  field            CourseField
+  rank             String?
+  yearsOfExperience Int         @default(0)
+  sessionsCount    Int         @default(0)
+  rating           Float       @default(0)
+  price            Int         @default(0)
+  bio              String?
+  tags             String[]    @default([])
+  avatarUrl        String?
+  isActive         Boolean     @default(true)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  slots ConsultationSlot[]
+
+  @@index([field, isActive])
+  @@index([isActive, rating])
+  @@map("consultants")
+}
+
+// One bookable time window. capacity counts PENDING and CONFIRMED bookings;
+// a slot is full when that count reaches capacity.
+model ConsultationSlot {
+  id              String                 @id @default(cuid())
+  consultantId    String
+  consultant      Consultant             @relation(fields: [consultantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  startsAt        DateTime
+  durationMinutes Int                    @default(60)
+  format          ConsultationFormat     @default(ONLINE)
+  capacity        Int                    @default(1)
+  price           Int                    @default(0)
+  status          ConsultationSlotStatus @default(OPEN)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  bookings ConsultationBooking[]
+
+  @@unique([consultantId, startsAt])
+  @@index([status, startsAt])
+  @@map("consultation_slots")
+}
+
+// A student's reservation of a slot. PENDING means the order is not paid
+// yet; the payment callback (or a zero total) flips it to CONFIRMED.
+model ConsultationBooking {
+  id        String                    @id @default(cuid())
+  userId    String
+  user      User                      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  slotId    String
+  slot      ConsultationSlot          @relation(fields: [slotId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  status    ConsultationBookingStatus @default(PENDING)
+  grade     String?
+  note      String?
+  canceledAt DateTime?
+  createdAt DateTime                  @default(now())
+  updatedAt DateTime                  @updatedAt
+
+  orderItems OrderItem[]
+
+  @@unique([userId, slotId])
+  @@index([status])
+  @@index([userId, createdAt])
+  @@map("consultation_bookings")
+}
+
+// A live introduction seminar for a field/major — capacity-controlled.
+model Seminar {
+  id              String       @id @default(cuid())
+  slug            String       @unique
+  title           String
+  field           CourseField
+  teacherName     String
+  teacherBio      String?
+  intro           String?
+  agenda          Json?
+  startsAt        DateTime
+  endsAt          DateTime
+  durationMinutes Int          @default(90)
+  capacity        Int          @default(100)
+  price           Int          @default(0)
+  coverImageUrl   String?
+  joinUrl         String?
+  status          SeminarStatus @default(DRAFT)
+  publishedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  registrations SeminarRegistration[]
+
+  @@index([status, startsAt])
+  @@map("seminars")
+}
+
+// One registration per student per seminar. PENDING = order not paid yet.
+model SeminarRegistration {
+  id         String                    @id @default(cuid())
+  seminarId  String
+  seminar    Seminar                   @relation(fields: [seminarId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId     String
+  user       User                      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  status     SeminarRegistrationStatus @default(PENDING)
+  canceledAt DateTime?
+  createdAt  DateTime                  @default(now())
+  updatedAt  DateTime                  @updatedAt
+
+  orderItems OrderItem[]
+
+  @@unique([seminarId, userId])
+  @@index([status])
+  @@index([userId, createdAt])
+  @@map("seminar_registrations")
+}
+
+// ==================== Phase 13: CMS & discounts ====================
+
+// Operator-editable public page (about, FAQ, rules …) rendered at /p/:slug.
+// `blocks` is a typed JSON array (paragraphs, headings, lists, FAQ items).
+model CmsPage {
+  id             String       @id @default(cuid())
+  slug           String       @unique
+  title          String
+  blocks         Json
+  seoTitle       String?
+  seoDescription String?
+  status         CmsPageStatus @default(DRAFT)
+  publishedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status, updatedAt])
+  @@map("cms_pages")
+}
+
+// Marketing banners rendered on the public site by position.
+model Banner {
+  id          String         @id @default(cuid())
+  position    BannerPosition
+  title       String
+  subtitle    String?
+  imageUrl    String?
+  linkUrl     String?
+  buttonLabel String?
+  order       Int            @default(0)
+  isActive    Boolean        @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([position, isActive, order])
+  @@map("banners")
+}
+
+// Checkout discount code. Usage is claimed atomically when the order is
+// created and released when the order is canceled or expires unpaid.
+model DiscountCode {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  type        DiscountType
+  value       Int
+  minAmount   Int         @default(0)
+  maxUses     Int         @default(0) // 0 = unlimited
+  usedCount   Int         @default(0)
+  expiresAt   DateTime?
+  isActive    Boolean     @default(true)
+  note        String?
+  createdById String?
+  createdBy   User?       @relation("DiscountCreator", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  orders Order[]
+
+  @@index([isActive])
+  @@map("discount_codes")
 }

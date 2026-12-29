@@ -18,6 +18,12 @@ export class CreateOrderDto {
   @ArrayMaxSize(20)
   @IsString({ each: true })
   courseIds!: string[];
+
+  /** Optional discount code (Phase 13). Validated and priced server-side. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  discountCode?: string;
 }
 
 export class QueryOrdersDto {
@@ -112,4 +118,15 @@ export class RefundPaymentDto {
   @IsOptional()
   @IsBoolean()
   revokeAccess?: boolean;
+}
+
+export class CheckDiscountDto {
+  @IsString()
+  @MaxLength(64)
+  code!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  amount!: number;
 }

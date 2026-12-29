@@ -20,6 +20,7 @@ import { RolesGuard } from '../common/security/roles.guard.js';
 import { SessionGuard } from '../common/security/session.guard.js';
 import { Role } from '../generated/prisma/enums.js';
 import {
+  CheckDiscountDto,
   CreateOrderDto,
   QueryOrdersDto,
   QueryPaymentsDto,
@@ -55,6 +56,21 @@ export class PaymentsController {
   @UseGuards(SessionGuard)
   mine(@CurrentUser() user: CurrentUserType) {
     return this.payments.listMyPayments(user.id);
+  }
+
+  /**
+   * Checkout discount preview (Phase 13): computes the discount for an
+   * amount without claiming usage, so the student sees the final total
+   * before creating the order.
+   */
+  @Post('discounts/check')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  checkDiscount(
+    @CurrentUser() _user: CurrentUserType,
+    @Body() dto: CheckDiscountDto,
+  ) {
+    return this.payments.previewDiscount(dto.code, dto.amount);
   }
 }
 

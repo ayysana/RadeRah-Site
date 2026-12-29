@@ -132,6 +132,22 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     storeBody: true,
   },
   {
+    key: 'consultation.booked',
+    channel: NotificationChannel.SMS,
+    title: null,
+    body: 'رَدِ راه\nجلسهٔ مشاوره‌ات رزرو شد.\nجزئیات: {{session}}\nلغو تا پیش از شروع جلسه از داشبورد ممکن است.',
+    variables: ['session'],
+    storeBody: true,
+  },
+  {
+    key: 'seminar.registered',
+    channel: NotificationChannel.SMS,
+    title: null,
+    body: 'رَدِ راه\nثبت‌نامت در سمینار «{{seminarTitle}}» نهایی شد.\nزمان: {{seminarTime}}\nلینک ورود پیش از شروع در داشبورد قرار می‌گیرد.',
+    variables: ['seminarTitle', 'seminarTime'],
+    storeBody: true,
+  },
+  {
     key: 'security.account_disabled',
     channel: NotificationChannel.SMS,
     title: null,

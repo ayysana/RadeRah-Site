@@ -12,6 +12,8 @@ import { NotificationsModule } from './notifications/notification.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { SupportModule } from './support/support.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { ConsultationsModule } from './consultations/consultations.module.js';
+import { SeminarsModule } from './seminars/seminars.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
 
@@ -31,6 +33,8 @@ import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
     ContentModule,
     SpotplayerModule,
     PaymentsModule,
+    ConsultationsModule,
+    SeminarsModule,
     NotificationsModule,
     JobsModule,
     SupportModule,
