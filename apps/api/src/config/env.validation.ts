@@ -12,6 +12,7 @@ import {
   IsUrl,
   Matches,
   Max,
+  MaxLength,
   Min,
   validateSync,
 } from 'class-validator';
@@ -69,6 +70,13 @@ export enum EmailProviderName {
   None = 'none',
   Smtp = 'smtp',
   Console = 'console',
+}
+
+export enum LogLevel {
+  Debug = 'debug',
+  Info = 'info',
+  Warn = 'warn',
+  Error = 'error',
 }
 
 export enum StorageDriver {
@@ -503,6 +511,77 @@ export class EnvironmentVariables {
   @Transform(({ value }) => toBoolean(value))
   @IsOptional()
   NOTIFICATION_AUTO_RETRY: boolean = true;
+
+  /* -------------------- Security & infrastructure (Phase 8) -------------------- */
+
+  /**
+   * Express `trust proxy` setting. Required behind a reverse proxy (nginx,
+   * Caddy, a load balancer) so `req.ip` resolves to the real client address
+   * for rate limiting and audit logs. Accepts a hop count ("1"), "true"
+   * (trust the first proxy), "loopback", a subnet, or "false"/empty (direct).
+   */
+  @IsString()
+  @MaxLength(200)
+  @IsOptional()
+  TRUST_PROXY: string = '';
+
+  /** Minimum log level emitted by the API logger. */
+  @IsEnum(LogLevel)
+  @IsOptional()
+  LOG_LEVEL: LogLevel = LogLevel.Info;
+
+  /** Master switch for the in-process HTTP rate limiter. */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  RATE_LIMIT_ENABLED: boolean = true;
+
+  /** Length of a rate-limit window, in seconds. */
+  @IsInt()
+  @Min(10)
+  @Max(3600)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_WINDOW_SECONDS: number = 60;
+
+  /** General API requests allowed per IP per window. */
+  @IsInt()
+  @Min(10)
+  @Max(100000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_MAX: number = 300;
+
+  /** Authentication requests allowed per IP per window (stricter). */
+  @IsInt()
+  @Min(3)
+  @Max(10000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_AUTH_MAX: number = 20;
+
+  /** File/image upload requests allowed per IP per window. */
+  @IsInt()
+  @Min(3)
+  @Max(10000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_UPLOAD_MAX: number = 30;
+
+  /** Maximum PostgreSQL pool connections per API instance. */
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  DATABASE_POOL_MAX: number = 10;
+
+  /** Time to wait for a free database connection before failing, in ms. */
+  @IsInt()
+  @Min(500)
+  @Max(60000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  DATABASE_CONNECTION_TIMEOUT_MS: number = 10000;
 }
 
 /**
@@ -621,6 +700,29 @@ export function validateEnvironment(
           `  - STORAGE_DRIVER="s3" requires ${missing.join(', ')}.`,
       );
     }
+    if (
+      validated.NODE_ENV === NodeEnvironment.Production &&
+      ((validated.S3_ACCESS_KEY_ID ?? '').startsWith('change-me-') ||
+        (validated.S3_SECRET_ACCESS_KEY ?? '').startsWith('change-me-'))
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY must be real credentials in production.',
+      );
+    }
+  }
+  // Uploads on the container's ephemeral disk disappear on redeploy and
+  // cannot be shared across instances — production must use S3-compatible
+  // object storage (ArvanCloud, AWS, MinIO).
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.STORAGE_DRIVER !== StorageDriver.S3
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - STORAGE_DRIVER="s3" is required in production ' +
+        '(local disk is for development and tests only).',
+    );
   }
 
   // Payments: the gateway must be fully configured before it can be enabled,

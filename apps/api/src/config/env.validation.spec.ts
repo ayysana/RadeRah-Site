@@ -4,11 +4,19 @@ import { parseCorsOrigins, validateEnvironment } from './env.validation.js';
 
 const APP_SECRET = 'a'.repeat(64);
 const DB = 'postgresql://user:pass@localhost:5432/raderah';
+// Production requires S3-compatible object storage (local disk is dev/test only).
+const S3_PROD = {
+  STORAGE_DRIVER: 's3',
+  S3_BUCKET: 'raderah-prod',
+  S3_ACCESS_KEY_ID: 'prod-key',
+  S3_SECRET_ACCESS_KEY: 'prod-secret',
+};
 
 describe('validateEnvironment', () => {
   it('accepts a valid configuration and coerces types', () => {
     const result = validateEnvironment({
       NODE_ENV: 'production',
+      ...S3_PROD,
       PORT: '4000',
       APP_SECRET,
       DATABASE_URL: DB,
@@ -30,6 +38,15 @@ describe('validateEnvironment', () => {
     expect(result.CORS_ORIGIN).toBe('http://localhost:3000');
     expect(result.OTP_DELIVERY).toBe('none');
     expect(result.SESSION_TTL_HOURS).toBe(7 * 24);
+    expect(result.TRUST_PROXY).toBe('');
+    expect(result.LOG_LEVEL).toBe('info');
+    expect(result.RATE_LIMIT_ENABLED).toBe(true);
+    expect(result.RATE_LIMIT_WINDOW_SECONDS).toBe(60);
+    expect(result.RATE_LIMIT_MAX).toBe(300);
+    expect(result.RATE_LIMIT_AUTH_MAX).toBe(20);
+    expect(result.RATE_LIMIT_UPLOAD_MAX).toBe(30);
+    expect(result.DATABASE_POOL_MAX).toBe(10);
+    expect(result.DATABASE_CONNECTION_TIMEOUT_MS).toBe(10000);
   });
 
   it('rejects a missing DATABASE_URL', () => {
@@ -93,6 +110,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET: 'too-short',
         DATABASE_URL: DB,
       }),
@@ -111,6 +129,7 @@ describe('validateEnvironment', () => {
   it('rejects the example secret in production', () => {
     expect(() => validateEnvironment({
       NODE_ENV: 'production',
+      ...S3_PROD,
       APP_SECRET: 'change-me-generate-with-openssl-rand-hex-32',
       DATABASE_URL: DB,
     })).toThrow(/APP_SECRET/);
@@ -120,6 +139,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         OTP_DELIVERY: 'console',
@@ -189,6 +209,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         CORS_ORIGIN: '*',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -210,6 +231,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         CORS_ORIGIN: ' * ',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -221,6 +243,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         CORS_ORIGIN: 'https://raderah.example, * ',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -241,6 +264,7 @@ describe('validateEnvironment', () => {
   it('normalizes CORS_ORIGIN padding and yields the origin list the app uses', () => {
     const result = validateEnvironment({
       NODE_ENV: 'production',
+      ...S3_PROD,
       CORS_ORIGIN:
         '  https://raderah.example ,  https://www.raderah.example  ',
       APP_SECRET,
@@ -307,6 +331,7 @@ describe('SpotPlayer configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         SPOTPLAYER_ENABLED: 'true',
@@ -316,6 +341,7 @@ describe('SpotPlayer configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         SPOTPLAYER_ENABLED: 'true',
@@ -425,6 +451,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
@@ -434,6 +461,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
@@ -448,6 +476,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
@@ -469,6 +498,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         SMS_PROVIDER: 'console',
@@ -477,6 +507,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         EMAIL_PROVIDER: 'console',
@@ -495,6 +526,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+        ...S3_PROD,
         APP_SECRET,
         DATABASE_URL: DB,
         SMS_PROVIDER: 'kavenegar',
@@ -557,6 +589,102 @@ describe('Payment configuration', () => {
       KAVENEGAR_SENDER: '10004346',
     });
     expect(ok.OTP_DELIVERY).toBe('sms');
+  });
+});
+
+describe('Security and infrastructure configuration (Phase 8)', () => {
+  it('requires S3-compatible storage in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+      }),
+    ).toThrow(/STORAGE_DRIVER="s3"/);
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        STORAGE_DRIVER: 'local',
+      }),
+    ).toThrow(/STORAGE_DRIVER="s3"/);
+    const ok = validateEnvironment({
+      NODE_ENV: 'production',
+      ...S3_PROD,
+      APP_SECRET,
+      DATABASE_URL: DB,
+    });
+    expect(ok.STORAGE_DRIVER).toBe('s3');
+  });
+
+  it('coerces rate-limit and database pool numbers from strings', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      RATE_LIMIT_ENABLED: 'false',
+      RATE_LIMIT_WINDOW_SECONDS: '120',
+      RATE_LIMIT_MAX: '500',
+      RATE_LIMIT_AUTH_MAX: '40',
+      RATE_LIMIT_UPLOAD_MAX: '60',
+      DATABASE_POOL_MAX: '20',
+      DATABASE_CONNECTION_TIMEOUT_MS: '5000',
+      TRUST_PROXY: '1',
+      LOG_LEVEL: 'warn',
+    });
+    expect(result.RATE_LIMIT_ENABLED).toBe(false);
+    expect(result.RATE_LIMIT_WINDOW_SECONDS).toBe(120);
+    expect(result.RATE_LIMIT_MAX).toBe(500);
+    expect(result.RATE_LIMIT_AUTH_MAX).toBe(40);
+    expect(result.RATE_LIMIT_UPLOAD_MAX).toBe(60);
+    expect(result.DATABASE_POOL_MAX).toBe(20);
+    expect(result.DATABASE_CONNECTION_TIMEOUT_MS).toBe(5000);
+    expect(result.TRUST_PROXY).toBe('1');
+    expect(result.LOG_LEVEL).toBe('warn');
+  });
+
+  it('rejects placeholder S3 credentials in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        STORAGE_DRIVER: 's3',
+        S3_BUCKET: 'raderah-prod',
+        S3_ACCESS_KEY_ID: 'change-me-s3-key',
+        S3_SECRET_ACCESS_KEY: 'change-me-s3-secret',
+      }),
+    ).toThrow(/S3_ACCESS_KEY_ID/);
+  });
+
+  it('rejects an invalid LOG_LEVEL', () => {
+    expect(() =>
+      validateEnvironment({ APP_SECRET, DATABASE_URL: DB, LOG_LEVEL: 'verbose' }),
+    ).toThrow(/LOG_LEVEL/);
+  });
+
+  it('rejects out-of-range rate-limit values', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        RATE_LIMIT_WINDOW_SECONDS: '1',
+      }),
+    ).toThrow(/RATE_LIMIT_WINDOW_SECONDS/);
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        RATE_LIMIT_AUTH_MAX: '1',
+      }),
+    ).toThrow(/RATE_LIMIT_AUTH_MAX/);
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        DATABASE_POOL_MAX: '0',
+      }),
+    ).toThrow(/DATABASE_POOL_MAX/);
   });
 });
 

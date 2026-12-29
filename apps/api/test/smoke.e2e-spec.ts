@@ -77,6 +77,14 @@ describe('Server smoke (real process, real HTTP)', () => {
         SPOTPLAYER_ENABLED: 'false',
         SMS_PROVIDER: 'none',
         EMAIL_PROVIDER: 'none',
+        // Production requires S3-compatible storage; the smoke server only
+        // checks that the configuration is present (no live S3 call at boot).
+        STORAGE_DRIVER: 's3',
+        S3_BUCKET: 'raderah-smoke',
+        S3_ACCESS_KEY_ID: 'smoke-access-key',
+        S3_SECRET_ACCESS_KEY: 'smoke-secret-key',
+        // Exercise the real rate limiter in the production smoke run.
+        RATE_LIMIT_ENABLED: 'true',
         TMPDIR: mkdtempSync(join(tmpdir(), 'raderah-smoke-')),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -113,7 +121,24 @@ describe('Server smoke (real process, real HTTP)', () => {
 
     const ready = await fetch(`${BASE}/api/v1/health/ready`);
     expect(ready.status).toBe(200);
-    expect((await ready.json()).checks.database).toBe('up');
+    const readyBody = await ready.json();
+    expect(readyBody.checks.database).toBe('up');
+    expect(readyBody.checks.storage).toBe('up');
+  });
+
+  it('sends production security headers and rate-limit metadata', async () => {
+    const health = await fetch(`${BASE}/api/v1/health`);
+    expect(health.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(health.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(health.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(health.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+    expect(health.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(health.headers.get('strict-transport-security')).toContain('max-age=31536000');
+
+    // Non-health endpoints carry the rate-limit headers (health probes are exempt).
+    const me = await fetch(`${BASE}/api/v1/auth/me`);
+    expect(me.headers.get('x-ratelimit-limit')).toBeTruthy();
+    expect(me.headers.get('x-ratelimit-remaining')).toBeTruthy();
   });
 
   it('completes staff login with the production security flags', async () => {

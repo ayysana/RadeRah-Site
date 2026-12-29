@@ -25,3 +25,9 @@ process.env.PAYMENT_GATEWAY = 'mock';
 process.env.SMS_PROVIDER = 'none';
 process.env.EMAIL_PROVIDER = 'none';
 process.env.NOTIFICATION_AUTO_RETRY = 'false';
+// The in-process rate limiter is disabled for the functional suites (which
+// perform many OTP logins per minute from one IP). Dedicated tests exercise
+// the limiter directly with an injected clock.
+process.env.RATE_LIMIT_ENABLED = 'false';
+process.env.STORAGE_DRIVER = 'local';
+process.env.STORAGE_LOCAL_DIR = '/tmp/raderah-e2e-storage';

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
@@ -8,7 +8,15 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import {
+  access,
+  mkdir,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import type { EnvironmentVariables, StorageDriver } from '../config/env.validation.js';
 
@@ -40,15 +48,49 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
  * exposed by a predictable key.
  */
 @Injectable()
-export class StorageService {
+export class StorageService implements OnModuleInit {
   private s3: S3Client | null = null;
 
   constructor(
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
+  async onModuleInit(): Promise<void> {
+    if (this.driver === 'local') {
+      // Ensure the local upload root exists so readiness checks and the
+      // first upload do not race on directory creation.
+      await mkdir(this.config.get('STORAGE_LOCAL_DIR', { infer: true }), {
+        recursive: true,
+      });
+    }
+  }
+
   get driver(): StorageDriver {
     return this.config.get('STORAGE_DRIVER', { infer: true });
+  }
+
+  /**
+   * Readiness probe: the local upload directory must be writable, or the
+   * S3 credentials must be present. (A live S3 round-trip is intentionally
+   * avoided on every probe to keep readiness fast and provider-friendly.)
+   */
+  async isReady(): Promise<boolean> {
+    if (this.driver === 's3') {
+      return Boolean(
+        this.config.get('S3_BUCKET', { infer: true }) &&
+          this.config.get('S3_ACCESS_KEY_ID', { infer: true }) &&
+          this.config.get('S3_SECRET_ACCESS_KEY', { infer: true }),
+      );
+    }
+    try {
+      await access(
+        this.config.get('STORAGE_LOCAL_DIR', { infer: true }),
+        constants.W_OK,
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /* ------------------------------ write/delete ------------------------------ */

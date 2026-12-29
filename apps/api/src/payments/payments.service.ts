@@ -12,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
+import { redactForLog } from '../common/logging/redact.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import {
@@ -466,7 +467,7 @@ export class PaymentsService {
         },
       });
       this.logger.warn(
-        `Payment initiation failed for order=${order.orderNumber}: ${message}`,
+        `Payment initiation failed for order=${order.orderNumber}: ${redactForLog(message)}`,
       );
       throw new BadGatewayException(
         'اتصال به درگاه پرداخت ناموفق بود. لطفاً چند دقیقه بعد دوباره تلاش کن.',
@@ -550,7 +551,7 @@ export class PaymentsService {
       // A network failure does not prove the payment failed — leave the
       // attempt INITIATED so the gateway's retry callback can verify it.
       this.logger.warn(
-        `Payment verification unreachable for ${orderNumber}: ${String(error)}`,
+        `Payment verification unreachable for ${orderNumber}: ${redactForLog(error)}`,
       );
       await this.prisma.payment.update({
         where: { id: payment.id },
@@ -918,7 +919,7 @@ export class PaymentsService {
         await this.spotplayer.revokeLicense(license.id, actorId);
       } catch (error) {
         this.logger.warn(
-          `SpotPlayer revocation failed for license=${license.id}: ${String(error)}`,
+        `SpotPlayer revocation failed for license=${license.id}: ${redactForLog(error)}`,
         );
       }
     }
@@ -1068,7 +1069,7 @@ export class PaymentsService {
       await this.spotplayer.ensureLicenseForEnrollment(userId, courseId);
     } catch (error) {
       this.logger.warn(
-        `SpotPlayer license pre-issuance failed for user=${userId} course=${courseId}: ${String(error)}`,
+        `SpotPlayer license pre-issuance failed for user=${userId} course=${courseId}: ${redactForLog(error)}`,
       );
     }
   }

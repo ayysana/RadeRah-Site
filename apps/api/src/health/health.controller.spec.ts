@@ -11,7 +11,8 @@ describe('HealthController', () => {
   };
   const readiness: ReadinessResponse = {
     status: 'ok',
-    checks: { database: 'up' },
+    checks: { database: 'up', storage: 'up' },
+    databaseLatencyMs: 4,
     timestamp: '2026-12-28T00:00:00.000Z',
   };
 
@@ -40,7 +41,7 @@ describe('HealthController', () => {
     service.getReadiness.mockResolvedValueOnce({
       ...readiness,
       status: 'error',
-      checks: { database: 'down' },
+      checks: { database: 'down', storage: 'up' },
     });
     const res = { status: vi.fn() };
 

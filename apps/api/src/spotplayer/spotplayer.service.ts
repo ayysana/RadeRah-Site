@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
+import { redactForLog } from '../common/logging/redact.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import { decryptSecret, encryptSecret } from '../common/crypto.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -177,7 +178,7 @@ export class SpotplayerService {
       return { issued: true };
     } catch (error) {
       this.logger.warn(
-        `License pre-issuance failed for user=${userId} course=${courseId}: ${this.safeError(error)}`,
+        `License pre-issuance failed for user=${userId} course=${courseId}: ${redactForLog(this.safeError(error))}`,
       );
       return { issued: false, reason: 'spotplayer_error' };
     }
@@ -214,7 +215,9 @@ export class SpotplayerService {
       const match = setCookies.join('').match(COOKIE_VALUE_PATTERN);
       return match ? match[1] : null;
     } catch (error) {
-      this.logger.warn(`SpotPlayer cookie sync failed: ${this.safeError(error)}`);
+      this.logger.warn(
+        `SpotPlayer cookie sync failed: ${redactForLog(this.safeError(error))}`,
+      );
       return null;
     }
   }
@@ -310,7 +313,7 @@ export class SpotplayerService {
         });
       } catch (error) {
         this.logger.error(
-          `SpotPlayer revoke failed for license=${id}: ${this.safeError(error)}`,
+          `SpotPlayer revoke failed for license=${id}: ${redactForLog(this.safeError(error))}`,
         );
         throw new BadGatewayException(
           'لغو لایسنس در اسپات‌پلیر انجام نشد؛ دوباره تلاش کن.',
@@ -583,7 +586,7 @@ export class SpotplayerService {
     } catch (error) {
       const message = this.safeError(error);
       this.logger.error(
-        `SpotPlayer license issuance failed for user=${input.userId} course=${input.courseId}: ${message}`,
+        `SpotPlayer license issuance failed for user=${input.userId} course=${input.courseId}: ${redactForLog(message)}`,
       );
       const failedData = {
         spotplayerCourseId: input.spotplayerCourseId,

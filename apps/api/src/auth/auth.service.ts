@@ -567,6 +567,7 @@ export class AuthService {
         httpOnly: true;
         secure: boolean;
         sameSite: 'lax';
+        priority: 'high';
         path: string;
         maxAge: number;
       };
