@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
@@ -17,6 +18,7 @@ import {
   generateTotpSecret,
   hmacHex,
   safeEqualStrings,
+  totpCode as generateCurrentTotp,
   totpUri,
   totpVerify,
 } from '../common/crypto.js';
@@ -78,6 +80,8 @@ function toProfile(user: {
  */
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger('AdminOtpDelivery');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
@@ -291,6 +295,15 @@ export class AuthService {
 
     const validCode = user.totpEnabled && totpCode && (await this.verifyTotpCode(user, totpCode));
     if (!validCode) {
+      if (
+        !totpCode && user.totpEnabled && user.totpSecretEnc &&
+        user.email === 'admin.local@raderah.test' &&
+        this.config.get('NODE_ENV', { infer: true }) === 'development' &&
+        this.config.get('OTP_DELIVERY', { infer: true }) === 'console'
+      ) {
+        const secret = decryptSecret(this.appSecret, user.totpSecretEnc).plaintext;
+        this.logger.log(`Admin code for ${user.email}: ${generateCurrentTotp(secret)}`);
+      }
       if (totpCode) {
         await this.recordFailure(user.id);
       }

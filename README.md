@@ -27,6 +27,10 @@ This repository is a **pnpm workspace monorepo**:
 
 ## Getting started
 
+For a quick visual preview without Docker, run `pnpm install` followed by
+`pnpm dev`, then open http://localhost:3000. Features that need the API or
+database, including login and the course catalog, require the full setup below.
+
 ```bash
 # 1. Install dependencies (website + API)
 pnpm install
@@ -42,11 +46,28 @@ pnpm db:up
 # 4. Apply the database migrations and generate the Prisma client
 pnpm db:generate
 pnpm db:migrate
+pnpm build:api
+pnpm db:seed      # populate the local course catalog
+pnpm db:local-accounts  # create local student and admin accounts
 
-# 5. Start developing
+# 5. Start these in separate terminals
 pnpm dev          # public website → http://localhost:3000
 pnpm dev:api      # REST API       → http://localhost:4000
 ```
+
+Student login codes appear in the API terminal with the example development
+configuration. Payments and SpotPlayer remain disabled until configured.
+Stop each server with Ctrl+C; run `pnpm db:down` to stop PostgreSQL.
+
+The local student signs in with `09120000001` and the code printed in the API
+terminal; no SMS is sent. The local administrator is `admin.local@raderah.test`.
+The account creation command prints its generated password and authenticator
+secret once. In local development, after entering the admin email and password,
+the API terminal prints its current six-digit code. The code changes every 30
+seconds; submit the email and password again if it expires. Alternatively, add
+the secret to an authenticator app.
+Existing accounts are left unchanged when the command is repeated. The command
+requires development mode, console OTP delivery, and a localhost database.
 
 ### First-run checklist
 
@@ -145,7 +166,7 @@ variables.
 
 ```bash
 cd apps/api
-node dist/scripts/create-admin.js --email ops@raderah.ir --role superadmin --name "Ops"
+node --env-file-if-exists=.env dist/scripts/create-admin.js --email ops@raderah.ir --role superadmin --name "Ops"
 # prints the generated password, TOTP secret and recovery codes ONCE —
 # store them in a password manager immediately
 ```

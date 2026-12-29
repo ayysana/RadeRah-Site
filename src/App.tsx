@@ -75,7 +75,7 @@ export default function App() {
             <Route path="/seminars" element={<Seminars />} />
             <Route path="/seminars/:id" element={<SeminarDetail />} />
             <Route path="/courses" element={<Courses />} />
-            <Route path="/courses/:id" element={<CourseDetail />} />
+            <Route path="/courses/:slug" element={<CourseDetail />} />
             <Route
               path="/checkout/:slug"
               element={

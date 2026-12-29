@@ -150,7 +150,7 @@ export function Login() {
         const mfaRequired = (e2.details as { mfaRequired?: boolean } | undefined)?.mfaRequired;
         if (mfaRequired) {
           setMfaStep(true);
-          setErr("کد تأیید اپلیکیشن احراز هویت (Google Authenticator…) را وارد کن.");
+          setErr("کد تأیید دومرحله‌ای را وارد کن.");
         } else {
           setErr(e2.message);
         }

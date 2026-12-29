@@ -20,7 +20,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "node dist/scripts/seed.js",
+    "db:seed": "node --env-file-if-exists=.env dist/scripts/seed.js",
+    "db:local-accounts": "node --env-file-if-exists=.env dist/scripts/create-local-accounts.js",
     "db:studio": "prisma studio",
     "db:validate": "prisma validate"
   },

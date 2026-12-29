@@ -24,6 +24,7 @@
     "db:migrate": "pnpm --filter @raderah/api db:migrate",
     "db:deploy": "pnpm --filter @raderah/api db:deploy",
     "db:seed": "pnpm --filter @raderah/api db:seed",
+    "db:local-accounts": "pnpm --filter @raderah/api db:local-accounts",
     "db:studio": "pnpm --filter @raderah/api db:studio"
   },
   "dependencies": {
