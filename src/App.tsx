@@ -16,6 +16,7 @@ const Articles = lazy(() => import("./pages/Articles"));
 const ArticleDetail = lazy(() => import("./pages/ArticleDetail"));
 const Contact = lazy(() => import("./pages/Contact"));
 const CmsPageView = lazy(() => import("./pages/CmsPageView"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 const Login = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Signup })));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -149,7 +150,7 @@ export default function App() {
               <Route path="requests" element={<AdminRequests />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
         </Layout>

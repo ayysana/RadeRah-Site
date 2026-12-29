@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, type PublicSettings } from "../lib/api";
 import { CONTACT_INFO, FAQS } from "../lib/data";
+import { useMeta } from "../lib/seo";
 import { useAsync } from "../lib/hooks";
 import { useStore } from "../lib/store";
 import {
@@ -12,6 +13,11 @@ import {
 const prettyPhone = (value: string) => (value ? `0${value.slice(2)}` : "");
 
 export default function Contact() {
+  useMeta({
+    title: "تماس با ما | رَدِ راه",
+    description: "راه‌های تماس با تیم رَدِ راه: فرم پیام، تلفن پشتیبانی و نشانی دفتر تهران.",
+    path: "/contact",
+  });
   const { user } = useStore();
   const [params] = useSearchParams();
   const seminar = params.get("seminar");

@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { useMeta } from "../lib/seo";
 import { IcArrow, IcCheck, IcX } from "../lib/ui";
 
 const REASON_MESSAGES: Record<string, string> = {
@@ -12,6 +13,12 @@ const REASON_MESSAGES: Record<string, string> = {
 };
 
 export default function PaymentResult() {
+  useMeta({
+    title: "نتیجهٔ پرداخت | رَدِ راه",
+    description: "نتیجهٔ پرداخت سفارش در رَدِ راه.",
+    noIndex: true,
+  });
+
   const [params] = useSearchParams();
   const success = params.get("status") === "success";
   const order = params.get("order");

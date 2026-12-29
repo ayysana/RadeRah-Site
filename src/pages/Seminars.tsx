@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useMeta } from "../lib/seo";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   FIELDS, FIELD_IMG, SEMINARS, fa, jDate, jTime, money, weekDay,
@@ -49,6 +50,11 @@ const statusOf = (startsAt: string, endsAt: string): "ended" | "live" | "upcomin
 
 /* ---------- لیست سمینارها ---------- */
 export function Seminars() {
+  useMeta({
+    title: "سمینارهای معرفی رشته | رَدِ راه",
+    description: "سمینارهای زندهٔ معرفی رشته‌ها با متخصصان شاغل: پزشکی، مهندسی، حقوق و… ظرفیت‌محور و با ثبت‌نام آنلاین.",
+    path: "/seminars",
+  });
   const [field, setField] = useState<FieldId | "all">("all");
   const [ended, setEnded] = useState(false);
   const { toast } = useStore();
@@ -212,6 +218,11 @@ export function Seminars() {
 /* ---------- صفحهٔ سمینار ---------- */
 export function SeminarDetail() {
   const { slug = "" } = useParams();
+  useMeta({
+    title: "سمینار معرفی رشته | رَدِ راه",
+    description: "جزئیات سمینار زندهٔ معرفی رشته، مدرس، زمان، ظرفیت و ثبت‌نام آنلاین در رَدِ راه.",
+    path: `/seminars/${slug}`,
+  });
   const { user, toast } = useStore();
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);

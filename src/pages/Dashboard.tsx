@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { useMeta } from "../lib/seo";
 import { api, type MyConsultation, type MyTicket } from "../lib/api";
 import { FIELDS, FIELD_IMG, fa, jDate, jTime, money, weekDay } from "../lib/data";
 import { useAsync } from "../lib/hooks";
@@ -259,6 +260,12 @@ function NewTicketForm({ onDone }: { onDone: () => void }) {
 
 export default function Dashboard() {
   const { user, logout, setProfile, toast } = useStore();
+  useMeta({
+    title: "داشبورد دانش‌آموز | رَدِ راه",
+    description: "داشبورد شخصی داوطلب: دوره‌ها، رزروها، پرداخت‌ها و پیام‌های پشتیبانی.",
+    noIndex: true,
+  });
+
   const nav = useNavigate();
   const [params] = useSearchParams();
   const initialTab = TABS.some((t) => t.id === params.get("tab")) ? (params.get("tab") as Tab) : "overview";

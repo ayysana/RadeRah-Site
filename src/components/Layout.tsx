@@ -198,6 +198,8 @@ function Footer() {
               </li>
             ))}
             <li><Link to={user ? "/dashboard" : "/login"} className="transition hover:text-turq">داشبورد دانش‌آموز</Link></li>
+            <li><Link to="/p/about" className="transition hover:text-turq">دربارهٔ ما</Link></li>
+            <li><Link to="/p/rules" className="transition hover:text-turq">قوانین و مقررات</Link></li>
           </ul>
         </div>
         <div>

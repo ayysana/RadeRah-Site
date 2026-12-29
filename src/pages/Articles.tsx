@@ -2,10 +2,16 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { contentApi, type ApiContentCategory } from "../lib/content";
 import { fa, jDate } from "../lib/data";
+import { useMeta } from "../lib/seo";
 import { useAsync } from "../lib/hooks";
 import { IcArrow, IcBook, IcChev, IcEye, IcSearch, IcX } from "../lib/ui";
 
 export default function Articles() {
+  useMeta({
+    title: "مقالات آموزشی کنکور | رَدِ راه",
+    description: "مقالات راهنمای داوطلبان کنکور: برنامه‌ریزی، انتخاب رشته و تکنیک‌های تست‌زنی برای ریاضی، تجربی و انسانی.",
+    path: "/articles",
+  });
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [category, setCategory] = useState("");

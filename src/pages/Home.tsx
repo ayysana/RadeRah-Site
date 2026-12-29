@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useMeta } from "../lib/seo";
 import { Link } from "react-router-dom";
 import {
   COUNSELORS, FIELDS, FIELD_IMG, HOME_STATS, KONKUR_TIME, SEMINARS, TESTIMONIALS,
@@ -100,6 +101,11 @@ function CountdownBoard() {
 /* ---------- صفحهٔ اصلی ---------- */
 export default function Home() {
   const { state } = useStore();
+  useMeta({
+    title: "رَدِ راه | مشاورهٔ کنکور، سمینار معرفی رشته و دوره‌های تخصصی",
+    description: "مشاورهٔ آنلاین با رتبه‌برترها، رزرو جلسه، سمینارهای زندهٔ معرفی رشته و دوره‌های تخصصی ریاضی، تجربی و انسانی — نقشهٔ راه کامل داوطلب کنکور.",
+    path: "/",
+  });
   const [field, setField] = useState<FieldId>("exp");
   const f = FIELDS.find((x) => x.id === field)!;
   const coursesState = useAsync(() => platform.courses({ limit: 6 }), []);

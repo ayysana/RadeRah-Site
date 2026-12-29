@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useMeta } from "../lib/seo";
 import { Link, useParams } from "react-router-dom";
 import { fa, money } from "../lib/data";
 import { useAsync } from "../lib/hooks";
@@ -23,6 +24,12 @@ const GATEWAY_LABELS: Record<string, string> = {
  */
 export default function Checkout() {
   const { slug = "" } = useParams();
+  useMeta({
+    title: "تکمیل خرید | رَدِ راه",
+    description: "تکمیل خرید دورهٔ تخصصی رَدِ راه.",
+    noIndex: true,
+  });
+
   const { toast } = useStore();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

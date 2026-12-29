@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type PublicUser } from "../lib/api";
 import { useStore } from "../lib/store";
 import { IcArrow, IcCheck, IcLogo, IcShield, IcSpark } from "../lib/ui";
+import { useMeta } from "../lib/seo";
 
 /* شِل مشترک ورود/ثبت‌نام — بدون تغییر طراحی */
 function AuthShell({ children, title, sub }: { children: ReactNode; title: string; sub: ReactNode }) {
@@ -65,6 +66,12 @@ const fa = (v: string | number): string => String(v).replace(/[0-9]/g, (d) => "�
 /* ================= ورود ================= */
 
 export function Login() {
+  useMeta({
+    title: "ورود به رَدِ راه | رَدِ راه",
+    description: "ورود داوطلبان با شمارهٔ موبایل و کد یک‌بارمصرف.",
+    noIndex: true,
+  });
+
   const nav = useNavigate();
   const { requestOtp, verifyOtp, adminLogin, mfaRecover, refreshMe, toast } = useStore();
   const [tab, setTab] = useState<"student" | "staff">("student");

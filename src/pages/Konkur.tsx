@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMeta } from "../lib/seo";
 import { Link, useNavigate } from "react-router-dom";
 import {
   FIELDS, FIELD_IMG, fa, jDate, jTime, money, weekDay,
@@ -53,6 +54,11 @@ function SlotButton({
 
 export default function Konkur() {
   const { user, toast } = useStore();
+  useMeta({
+    title: "مشاورهٔ کنکور با رتبه‌برترها | رَدِ راه",
+    description: "رزرو جلسهٔ مشاورهٔ آنلاین یا حضوری با مشاورهای رتبه‌برتر تجربی، ریاضی و انسانی؛ زمان آزاد را ببین و همین حالا رزرو کن.",
+    path: "/konkur",
+  });
   const nav = useNavigate();
   const [field, setField] = useState<FieldId>("exp");
   const [consultantId, setConsultantId] = useState<string | null>(null);

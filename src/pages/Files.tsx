@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { contentApi, type ApiContentCategory, type ApiEducationalFile } from "../lib/content";
 import { fa, jDate } from "../lib/data";
+import { useMeta } from "../lib/seo";
 import { useAsync } from "../lib/hooks";
 import { useStore } from "../lib/store";
 import {
@@ -26,6 +27,11 @@ function triggerDownload(url: string, fileName: string): void {
 }
 
 export default function Files() {
+  useMeta({
+    title: "جزوه‌ها و فایل‌های آموزشی | رَدِ راه",
+    description: "جزوه‌ها، خلاصه‌ها و فایل‌های آموزشی رایگان کنکور؛ مرتب‌شده بر اساس درس، رشته و دوره.",
+    path: "/files",
+  });
   const { toast } = useStore();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { jDate } from "../lib/data";
 import { useAsync } from "../lib/hooks";
 import { cmsApi, type CmsBlock } from "../lib/cms";
+import { useMeta } from "../lib/seo";
 import { IcArrow, IcCheck, IcChev, Reveal } from "../lib/ui";
 
 /* ---------- رندر بلوک‌های محتوای CMS ---------- */
@@ -70,6 +71,15 @@ export default function CmsPageView() {
   const { slug = "" } = useParams();
   const state = useAsync(() => cmsApi.page(slug), [slug]);
 
+  // متا باید قبل از هر بازگشت زودهنگام صدا زده شود (Rules of Hooks).
+  const page = state.data;
+  useMeta({
+    title: page ? `${page.seoTitle ?? page.title} | رَدِ راه` : "صفحه پیدا نشد | رَدِ راه",
+    description: page?.seoDescription ?? "صفحهٔ رسمی رَدِ راه.",
+    path: `/p/${page?.slug ?? ""}`,
+    noIndex: !page,
+  });
+
   if (state.loading) {
     return (
       <div className="mx-auto max-w-3xl px-4 pb-24 pt-32 sm:px-6">
@@ -91,8 +101,7 @@ export default function CmsPageView() {
     );
   }
 
-  const page = state.data;
-
+  const content = state.data;
   return (
     <section className="dotgrid min-h-screen pb-24 pt-28">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
@@ -100,17 +109,17 @@ export default function CmsPageView() {
           <p className="mb-2 flex items-center gap-2 text-sm font-bold text-turq">
             <span className="inline-block h-px w-8 bg-turq" /> رَدِ راه
           </p>
-          <h1 className="font-display text-4xl leading-tight text-slate-50 sm:text-5xl">{page.title}</h1>
+          <h1 className="font-display text-4xl leading-tight text-slate-50 sm:text-5xl">{content.title}</h1>
         </Reveal>
         <div className="mt-10 space-y-8">
-          {page.blocks.map((block, index) => (
+          {content.blocks.map((block, index) => (
             <Reveal key={index} delay={Math.min(index * 70, 350)}>
               <Block block={block} />
             </Reveal>
           ))}
         </div>
         <p className="mt-14 border-t border-slate-800 pt-6 text-xs text-slate-600">
-          آخرین به‌روزرسانی: {jDate(Date.parse(page.updatedAt))} — محتوای این صفحه توسط تیم رَدِ راه نگه داشته می‌شود.
+          آخرین به‌روزرسانی: {jDate(Date.parse(content.updatedAt))} — محتوای این صفحه توسط تیم رَدِ راه نگه داشته می‌شود.
         </p>
       </div>
     </section>

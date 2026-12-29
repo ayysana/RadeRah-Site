@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { contentApi, type ApiArticleDetail } from "../lib/content";
 import { fa, jDate } from "../lib/data";
+import { useMeta } from "../lib/seo";
 import { useAsync } from "../lib/hooks";
 import { IcArrow, IcBook, IcEye, IcClock } from "../lib/ui";
 
@@ -46,6 +47,13 @@ export default function ArticleDetail() {
   }
 
   const article = articleState.data;
+  useMeta({
+    title: article ? `${article.title} | مجلهٔ رَدِ راه` : "مقاله | رَدِ راه",
+    description: article?.seoDescription ?? article?.excerpt ?? "مقالات راهنمای داوطلبان کنکور در رَدِ راه.",
+    path: `/articles/${slug}`,
+    type: "article",
+  });
+
 
   return (
     <article className="mx-auto max-w-3xl px-4 pb-24 pt-28 sm:px-6">

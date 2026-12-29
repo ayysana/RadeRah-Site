@@ -15,6 +15,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { ConsultationsModule } from './consultations/consultations.module.js';
 import { SeminarsModule } from './seminars/seminars.module.js';
 import { CmsModule } from './cms/cms.module.js';
+import { SeoModule } from './seo/seo.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
 
@@ -37,6 +38,7 @@ import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
     ConsultationsModule,
     SeminarsModule,
     CmsModule,
+    SeoModule,
     NotificationsModule,
     JobsModule,
     SupportModule,

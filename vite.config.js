@@ -9,6 +9,18 @@ const previewGateway = process.env.PREVIEW_GATEWAY === "1";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    target: "es2020",
+    rollupOptions: {
+      output: {
+        // Vendor chunk is split so the react/router core is cached by the
+        // browser across deploys while page bundles stay tiny (Phase 15).
+        manualChunks: {
+          vendor: ["react", "react-dom", "react-router-dom"],
+        },
+      },
+    },
+  },
   server: {
     host: previewGateway ? "0.0.0.0" : "localhost",
     port: 3000,

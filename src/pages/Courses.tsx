@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FIELDS, FIELD_IMG, fa, money, type FieldId } from "../lib/data";
+import { useMeta } from "../lib/seo";
 import { useAsync } from "../lib/hooks";
 import { platform, type ApiCourseSummary } from "../lib/platform";
 import { useStore } from "../lib/store";
@@ -40,6 +41,11 @@ function RatingLine({ course }: { course: ApiCourseSummary }) {
 
 /* ---------- لیست دوره‌ها ---------- */
 export function Courses() {
+  useMeta({
+    title: "دوره‌های تخصصی کنکور | رَدِ راه",
+    description: "دوره‌های جامع ریاضی، تجربی و انسانی با پخش محافظت‌شدهٔ SpotPlayer، کلاس‌های زنده و آزمون‌های شبیه‌ساز کنکور.",
+    path: "/courses",
+  });
   const [field, setField] = useState<FieldId | "all">("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -165,6 +171,11 @@ export function Courses() {
 /* ---------- صفحهٔ دوره ---------- */
 export function CourseDetail() {
   const { slug } = useParams();
+  useMeta({
+    title: "دورهٔ تخصصی کنکور | رَدِ راه",
+    description: "سرفصل‌ها، مدرس، قیمت و شرایط ثبت‌نام دورهٔ تخصصی کنکور در رَدِ راه.",
+    path: `/courses/${slug}`,
+  });
   const nav = useNavigate();
   const { user, toast } = useStore();
   const [open, setOpen] = useState<string | null>(null);

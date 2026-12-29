@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMeta } from "../lib/seo";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import LessonPlayer, { type PlayerStatus } from "../components/LessonPlayer";
 import { ApiError } from "../lib/api";
@@ -30,6 +31,12 @@ interface SidebarSection {
 }
 
 export default function Learn() {
+  useMeta({
+    title: "دورهٔ من | رَدِ راه",
+    description: "پخش جلسات دورهٔ تخصصی با SpotPlayer و ثبت خودکار پیشرفت.",
+    noIndex: true,
+  });
+
   const { slug, lessonId } = useParams();
   const nav = useNavigate();
   const { user, toast } = useStore();

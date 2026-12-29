@@ -416,6 +416,14 @@ export class EnvironmentVariables {
   @IsOptional()
   PAYMENT_RESULT_URL: string = 'http://localhost:3000/#/payment/result';
 
+  /**
+   * Phase 15: public origin of the website — used to build absolute URLs in
+   * robots.txt, the sitemap and Open Graph tags. Set it in production!
+   */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PUBLIC_SITE_URL: string = 'http://localhost:3000';
+
   /** How long a pending order stays payable before it expires. */
   @IsInt()
   @Min(5)
