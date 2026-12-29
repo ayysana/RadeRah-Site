@@ -20,7 +20,7 @@ Status: **complete on the working branch, not merged into `main`.**
 | 7 | `298a541` | phase-7: notifications, SMS/email providers, Persian templates and delivery logging |
 | 8 | `62f1aea` | phase-8: production security hardening, rate limiting, logging, health checks and infra |
 | 9 | `e7d93b5` | phase-9: full-journey e2e, database integrity and frontend component tests |
-| 10 | (branch tip) | phase-10: deployment, launch documentation and final report |
+| 10 | `ed5bc36` | phase-10: deployment, launch documentation and final report |
 
 The branch was pushed to `origin` after every phase.
 
