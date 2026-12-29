@@ -33,6 +33,7 @@ const AdminLicenses = lazy(() => import("./pages/admin/Licenses"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
 const AdminSettings = lazy(() => import("./pages/admin/Settings"));
 const AdminNotifications = lazy(() => import("./pages/admin/Notifications"));
+const AdminRequests = lazy(() => import("./pages/admin/Requests"));
 
 /** حالت بارگذاری مسیرها */
 function RouteFallback() {
@@ -133,6 +134,7 @@ export default function App() {
               <Route path="licenses" element={<AdminLicenses />} />
               <Route path="audit" element={<AdminAuditLogs />} />
               <Route path="notifications" element={<AdminNotifications />} />
+              <Route path="requests" element={<AdminRequests />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

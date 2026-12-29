@@ -1,29 +1,55 @@
-import { useState } from "react";
-import { CONTACT_INFO, FAQS, fa } from "../lib/data";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api, type PublicSettings } from "../lib/api";
+import { CONTACT_INFO, FAQS } from "../lib/data";
+import { useAsync } from "../lib/hooks";
 import { useStore } from "../lib/store";
 import {
   IcCheck, IcChev, IcClock, IcMail, IcPhone, IcPin, IcSend, Reveal, SectionHead,
 } from "../lib/ui";
 
+/** Formats the canonical 98XXXXXXXXXX number for display. */
+const prettyPhone = (value: string) => (value ? `0${value.slice(2)}` : "");
+
 export default function Contact() {
-  const { sendMsg } = useStore();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [subject, setSubject] = useState("");
+  const { user } = useStore();
+  const [params] = useSearchParams();
+  const seminar = params.get("seminar");
+  const [name, setName] = useState(user?.name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [subject, setSubject] = useState(seminar ? `درخواست شرکت در سمینار: ${seminar}` : "");
   const [body, setBody] = useState("");
+  const [company, setCompany] = useState(""); // honeypot — stays empty for humans
   const [err, setErr] = useState("");
+  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  // Support contacts come from system settings; the static values are the
+  // fallback until an administrator fills them in.
+  const settings = useAsync<PublicSettings>(async () => (await api.publicSettings()).settings, []);
 
-  const submit = () => {
+  const submit = async () => {
     if (name.trim().length < 3) return setErr("اسمت را کامل بنویس.");
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("ایمیل معتبر نیست.");
+    if (email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("ایمیل معتبر نیست.");
+    if (!email.trim() && !phone.trim()) return setErr("ایمیل یا شماره موبایل را بنویس تا بتوانیم پاسخ بدهیم.");
     if (subject.trim().length < 3) return setErr("موضوع پیام را بنویس.");
     if (body.trim().length < 10) return setErr("پیام کمی کوتاه است؛ بیشتر توضیح بده.");
     setErr("");
-    sendMsg({ name: name.trim(), email: email.trim(), subject: subject.trim(), body: body.trim() });
-    setSent(true);
-    setName(""); setEmail(""); setSubject(""); setBody("");
+    setSending(true);
+    try {
+      await api.sendContact({
+        name: name.trim(), email: email.trim() || undefined, phone: phone.trim() || undefined,
+        subject: subject.trim(), body: body.trim(), company,
+        ...(seminar ? { seminarTitle: seminar } : {}),
+      });
+      setSent(true);
+      setBody("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "ارسال پیام ممکن نشد؛ دوباره تلاش کن.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -51,6 +77,11 @@ export default function Contact() {
           <Reveal>
             <div className="rounded-2xl border border-slate-800 bg-ink2/70 p-6 sm:p-8">
               <h2 className="font-display text-2xl text-slate-100">پیامت را بفرست</h2>
+              {seminar && (
+                <p className="mt-3 rounded-lg border border-saff/40 bg-saff/10 p-3 text-sm font-bold text-saff">
+                  درخواست شرکت در «{seminar}» — همین فرم را پر کن؛ ظرفیت و هزینه را از طرف پشتیبانی پیامک یا ایمیل می‌کنیم.
+                </p>
+              )}
               {sent && (
                 <div className="mt-4 flex items-center gap-3 rounded-lg border border-turq/40 bg-turq/10 p-4 text-sm font-bold text-turq">
                   <IcCheck className="h-5 w-5" /> پیام رسید! جوابش را در ایمیل یا پیامک می‌گیری.
@@ -68,6 +99,12 @@ export default function Contact() {
                   <span className="mb-1.5 block text-xs font-bold text-slate-400">ایمیل</span>
                   <input value={email} onChange={(e) => setEmail(e.target.value)} className="inp" dir="ltr" placeholder="you@email.com" />
                 </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-slate-400">شماره موبایل</span>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} className="inp" dir="ltr" placeholder="0912…" />
+                </label>
+                {/* تلهٔ هرزنگار: برای انسان پنهان است؛ ربات‌ها آن را پر می‌کنند و پیام دور ریخته می‌شود */}
+                <input value={company} onChange={(e) => setCompany(e.target.value)} className="hidden" tabIndex={-1} autoComplete="off" name="company" aria-hidden="true" />
                 <label className="block sm:col-span-2">
                   <span className="mb-1.5 block text-xs font-bold text-slate-400">موضوع</span>
                   <input value={subject} onChange={(e) => setSubject(e.target.value)} className="inp" placeholder="مثلاً سوال دربارهٔ دورهٔ جامع پزشکی" />
@@ -77,8 +114,8 @@ export default function Contact() {
                   <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} className="inp resize-none" placeholder="هرچه می‌خواهی بگو…" />
                 </label>
               </div>
-              <button onClick={submit} className="btn-saff mt-6 px-8 py-3">
-                ارسال پیام
+              <button onClick={submit} disabled={sending} className="btn-saff mt-6 px-8 py-3 disabled:cursor-not-allowed disabled:opacity-60">
+                {sending ? "در حال ارسال…" : "ارسال پیام"}
                 <IcSend className="h-5 w-5 -scale-x-100" />
               </button>
             </div>
@@ -87,10 +124,10 @@ export default function Contact() {
           {/* اطلاعات تماس */}
           <div className="space-y-4">
             {[
-              { ic: <IcPhone className="h-5 w-5" />, t: "تلفن پشتیبانی", v: CONTACT_INFO.phone, d: "پاسخ‌گویی فوری در ساعات کاری" },
-              { ic: <IcMail className="h-5 w-5" />, t: "ایمیل", v: CONTACT_INFO.email, d: "برای مکاتبات رسمی و همکاری" },
-              { ic: <IcPin className="h-5 w-5" />, t: "نشانی", v: CONTACT_INFO.address, d: "مشاوره‌های حضوری اینجا برگزار می‌شود" },
-              { ic: <IcClock className="h-5 w-5" />, t: "ساعات کاری", v: CONTACT_INFO.hours, d: "کلاس‌های آنلاین تا ۱۱ شب" },
+              { ic: <IcPhone className="h-5 w-5" />, t: "تلفن پشتیبانی", v: settings.data?.["site.supportPhone"] ? prettyPhone(settings.data["site.supportPhone"]) : CONTACT_INFO.phone, d: "پاسخ‌گویی فوری در ساعات کاری" },
+              { ic: <IcMail className="h-5 w-5" />, t: "ایمیل", v: settings.data?.["site.supportEmail"] || CONTACT_INFO.email, d: "برای مکاتبات رسمی و همکاری" },
+              { ic: <IcPin className="h-5 w-5" />, t: "نشانی", v: settings.data?.["site.address"] || CONTACT_INFO.address, d: "مشاوره‌های حضوری اینجا برگزار می‌شود" },
+              { ic: <IcClock className="h-5 w-5" />, t: "ساعات کاری", v: settings.data?.["site.supportHours"] || CONTACT_INFO.hours, d: "کلاس‌های آنلاین تا ۱۱ شب" },
             ].map((x, i) => (
               <Reveal key={x.t} delay={i * 80}>
                 <div className="flex items-start gap-4 rounded-xl border border-slate-800 bg-ink2/70 p-5 transition hover:border-turq/40">
@@ -153,7 +190,7 @@ export default function Contact() {
           </div>
           <Reveal delay={200}>
             <p className="mt-8 text-center text-sm text-slate-500">
-              هنوز جوابت را نگرفتی؟ <span className="font-black text-saff">{fa("021-91088450")}</span> — تلفن را بردار، خودمان جواب می‌دهیم.
+              هنوز جوابت را نگرفتی؟ <span className="font-black text-saff">{settings.data?.["site.supportPhone"] ? prettyPhone(settings.data["site.supportPhone"]) : CONTACT_INFO.phone}</span> — تلفن را بردار، خودمان جواب می‌دهیم.
             </p>
           </Reveal>
         </div>

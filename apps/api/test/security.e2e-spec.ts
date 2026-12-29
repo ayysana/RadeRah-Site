@@ -36,6 +36,7 @@ describe('Production hardening (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.supportRequest.deleteMany({});
     await prisma.notificationLog.deleteMany({});
     await prisma.article.deleteMany({});
     await prisma.auditLog.deleteMany({});
@@ -162,7 +163,7 @@ describe('Redaction and rate limiter (unit)', () => {
 
   it('enforces windows, resets them and keeps route classes separate', () => {
     let now = 1_000_000;
-    const limiter = new RateLimiter({ windowMs: 60_000, max: 2, authMax: 1, uploadMax: 1 }, () => now);
+    const limiter = new RateLimiter({ windowMs: 60_000, max: 2, authMax: 1, uploadMax: 1, contactMax: 1 }, () => now);
     expect(limiter.check('1.1.1.1', '/api/v1/courses').allowed).toBe(true);
     expect(limiter.check('1.1.1.1', '/api/v1/courses').allowed).toBe(true);
     expect(limiter.check('1.1.1.1', '/api/v1/courses').allowed).toBe(false);

@@ -43,6 +43,7 @@ class FakeSpotplayer {
 }
 
 async function wipe(prisma: PrismaService) {
+  await prisma.supportRequest.deleteMany({});
   await prisma.notificationLog.deleteMany({});
   await prisma.notificationTemplate.deleteMany({});
   await prisma.otpRequest.deleteMany({});

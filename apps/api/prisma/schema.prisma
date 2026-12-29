@@ -157,6 +157,7 @@ model User {
 
   // --- Phase 7: notifications ---
   notifications NotificationLog[]
+  supportRequests SupportRequest[]
 
   @@index([role])
   @@map("users")
@@ -694,4 +695,48 @@ model NotificationLog {
   @@index([userId, createdAt])
   @@index([templateKey, createdAt])
   @@map("notification_logs")
+}
+
+// ========================= Phase 9: support requests =========================
+
+enum SupportRequestKind {
+  GENERAL
+  SEMINAR
+  CONSULTATION
+}
+
+enum SupportRequestStatus {
+  NEW
+  READ
+  ANSWERED
+  ARCHIVED
+}
+
+// Anything a visitor or student sends to the team through a public form
+// («تماس با ما», seminar interest, counselling booking). Stored so the team
+// can triage it in the admin panel even when e-mail is down, and so a signed-in
+// student can follow the answer from the dashboard.
+model SupportRequest {
+  id        String                @id @default(cuid())
+  kind      SupportRequestKind   @default(GENERAL)
+  status    SupportRequestStatus @default(NEW)
+  name      String
+  email     String?
+  phone     String?
+  subject   String
+  body      String
+  reply     String?
+  userId    String?
+  user      User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  details   Json?
+  ipAddress String?
+  userAgent String?
+  readAt    DateTime?
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@index([kind, createdAt])
+  @@index([userId])
+  @@map("support_requests")
 }

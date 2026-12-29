@@ -16,6 +16,7 @@ export interface RateLimitConfig {
   max: number;
   authMax: number;
   uploadMax: number;
+  contactMax: number;
 }
 
 export interface RateLimitDecision {
@@ -30,8 +31,6 @@ interface Bucket {
   count: number;
   resetAt: number;
 }
-
-const SENSITIVE_KEY = 'rate-limit-sensitive';
 
 export class RateLimiter {
   private readonly buckets = new Map<string, Bucket>();
@@ -48,6 +47,7 @@ export class RateLimiter {
     if (path.startsWith('/api/v1/admin/files') || path.startsWith('/api/v1/admin/articles/images')) {
       return { windowMs: this.config.windowMs, max: this.config.uploadMax };
     }
+    if (path === '/api/v1/contact') return { windowMs: this.config.windowMs, max: this.config.contactMax };
     return { windowMs: this.config.windowMs, max: this.config.max };
   }
 
@@ -64,7 +64,14 @@ export class RateLimiter {
     const rule = this.ruleFor(path);
     const now = this.now();
     this.sweep(now, rule.windowMs);
-    const key = `${ip}|${path.startsWith('/api/v1/auth/') ? 'auth' : path.includes('/files') || path.includes('/images') ? 'upload' : 'default'}`;
+    const klass = path.startsWith('/api/v1/auth/')
+      ? 'auth'
+      : path === '/api/v1/contact'
+        ? 'contact'
+        : path.includes('/files') || path.includes('/images')
+          ? 'upload'
+          : 'default';
+    const key = `${ip}|${klass}`;
     const bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
       this.buckets.set(key, { count: 1, resetAt: now + rule.windowMs });
@@ -91,4 +98,3 @@ export class RateLimiter {
   }
 }
 
-export { SENSITIVE_KEY };

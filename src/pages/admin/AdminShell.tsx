@@ -23,6 +23,7 @@ const TABS: Tab[] = [
   { to: "/admin/content", label: "مقالات و فایل‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "EDITOR", match: "content" },
   { to: "/admin/payments", label: "سفارش‌ها و پرداخت‌ها", icon: <IcWallet className="h-4.5 w-4.5" />, min: "ADMIN", match: "payments" },
   { to: "/admin/licenses", label: "لایسنس‌های ویدیو", icon: <IcFilm className="h-4.5 w-4.5" />, min: "ADMIN", match: "licenses" },
+  { to: "/admin/requests", label: "پیام‌ها و درخواست‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "ADMIN", match: "requests" },
   { to: "/admin/notifications", label: "اعلان‌ها و پیامک", icon: <IcSend className="h-4.5 w-4.5" />, min: "ADMIN", match: "notifications" },
   { to: "/admin/audit", label: "گزارش فعالیت", icon: <IcLock className="h-4.5 w-4.5" />, min: "ADMIN", match: "audit" },
   { to: "/admin/settings", label: "تنظیمات سیستم", icon: <IcChart className="h-4.5 w-4.5" />, min: "ADMIN", match: "settings" },

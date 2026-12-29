@@ -53,6 +53,7 @@ export interface ApiOverview {
     gatewayEnabled: boolean;
   };
   video: { licensesByStatus: Record<string, number>; configured: boolean };
+  support: { byStatus: Record<string, number>; newCount: number; open: number };
   series: Array<{ date: string; students: number; orders: number; revenue: number }>;
   recentActivity: Array<{
     id: string;
@@ -379,6 +380,39 @@ export interface ApiNotificationTemplate {
   updatedAt: string;
 }
 
+export type ApiSupportKind = "GENERAL" | "SEMINAR" | "CONSULTATION";
+export type ApiSupportStatus = "NEW" | "READ" | "ANSWERED" | "ARCHIVED";
+
+export interface ApiConsultationDetails {
+  counselorId: string;
+  counselorName: string;
+  fieldId: string;
+  grade: string;
+  date: string;
+  time: string;
+  format: "online" | "inperson";
+  quotedPrice?: number;
+}
+
+export interface ApiSupportRequest {
+  id: string;
+  kind: ApiSupportKind;
+  status: ApiSupportStatus;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  subject: string;
+  body: string;
+  reply: string | null;
+  userId: string | null;
+  details: (Partial<ApiConsultationDetails> & { seminarTitle?: string }) | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  readAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ApiNotificationStatus {
   sms: { provider: string; configured: boolean };
   email: { provider: string; configured: boolean };
@@ -543,6 +577,10 @@ export const admin = {
   notificationTemplates: () => request<{ templates: ApiNotificationTemplate[] }>("/admin/notifications/templates"),
   updateNotificationTemplate: (key: string, body: { title?: string | null; body?: string; enabled?: boolean }) =>
     request<{ template: ApiNotificationTemplate }>(`/admin/notifications/templates/${encodeURIComponent(key)}`, { method: "PATCH", body }),
+  supportRequests: (params: { status?: string; kind?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiSupportRequest> & { newCount: number }>(`/admin/contact${qs(params)}`),
+  setSupportStatus: (id: string, status: ApiSupportStatus, reply?: string) =>
+    request<ApiSupportRequest>(`/admin/contact/${encodeURIComponent(id)}`, { method: "PATCH", body: { status, ...(reply !== undefined ? { reply } : {}) } }),
   notificationTest: (to: string) =>
     request<{ ok: boolean; channel: string; provider?: string; messageId?: string; error?: string }>("/admin/notifications/test", { method: "POST", body: { to } }),
 

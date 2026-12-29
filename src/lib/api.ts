@@ -158,4 +158,37 @@ export const api = {
 
   updateProfile: (body: { name?: string; email?: string }) =>
     request<{ user: PublicUser }>("/auth/me", { method: "PATCH", body }),
+
+  /** Public «تماس با ما» form — stored server-side and forwarded to support. */
+  sendContact: (body: { name: string; email?: string; phone?: string; subject: string; body: string; company?: string; seminarTitle?: string }) =>
+    request<{ ok: true; id?: string }>("/contact", { method: "POST", body }),
+
+  requestConsultation: (body: {
+    counselorId: string; counselorName: string; fieldId: string; grade: string;
+    date: string; time: string; format: "online" | "inperson"; note?: string; quotedPrice?: number;
+  }) => request<{ ok: true; id: string }>("/consultations", { method: "POST", body }),
+
+  myConsultations: () => request<{ items: MyConsultation[] }>("/consultations/mine"),
+
+  publicSettings: () => request<{ settings: PublicSettings }>("/settings/public"),
 };
+
+export interface MyConsultation {
+  id: string;
+  status: "NEW" | "READ" | "ANSWERED" | "ARCHIVED";
+  subject: string;
+  reply: string | null;
+  details: {
+    counselorName: string; grade: string; date: string; time: string;
+    format: "online" | "inperson"; quotedPrice?: number;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicSettings {
+  "site.supportPhone"?: string;
+  "site.supportEmail"?: string;
+  "site.supportHours"?: string;
+  "site.address"?: string;
+}

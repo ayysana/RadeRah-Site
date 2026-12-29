@@ -98,13 +98,15 @@ export default function Overview() {
           </p>
         </Card>
 
-        <Card title="محتوا و ویدیو" action={<Link to="/admin/licenses" className="text-xs font-bold text-turq hover:underline">لایسنس‌ها</Link>}>
+        <Card title="محتوا، ویدیو و پیام‌ها" action={<Link to="/admin/requests" className="text-xs font-bold text-turq hover:underline">پیام‌ها و درخواست‌ها</Link>}>
           <dl className="space-y-2 text-sm">
             <Row label="مقالات منتشرشده" value={fmtNum(data.content.articles.PUBLISHED ?? 0)} />
             <Row label="فایل‌های منتشرشده" value={fmtNum(data.content.files.PUBLISHED ?? 0)} />
             <Row label="مجموع دانلودها" value={fmtNum(data.content.totalDownloads)} />
             <Row label="نظرات در انتظار تأیید" value={fmtNum(data.content.pendingReviews)} />
             <Row label="لایسنس‌های فعال ویدیو" value={fmtNum(data.video.licensesByStatus.ACTIVE ?? 0)} />
+            <Row label="پیام‌ها و درخواست‌های جدید" value={fmtNum(data.support.newCount)} strong={data.support.newCount > 0} />
+            <Row label="درخواست‌های باز (نیازمند پیگیری)" value={fmtNum(data.support.open)} />
           </dl>
           <p className="mt-3 text-xs text-slate-500">
             اسپات‌پلیر: {data.video.configured ? <span className="font-bold text-turq">متصل</span> : <span className="font-bold text-saff">پیکربندی نشده</span>}

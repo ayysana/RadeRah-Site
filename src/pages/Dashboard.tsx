@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
-import {
-  COUNSELORS, FIELDS, FIELD_IMG, fa, jDate, money, seminarStatus,
-} from "../lib/data";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { api, type MyConsultation } from "../lib/api";
+import { FIELDS, FIELD_IMG, fa, jDate, money } from "../lib/data";
 import { useAsync } from "../lib/hooks";
 import {
   newIdempotencyKey, paymentsApi, type ApiOrder, type ApiOrderStatus,
@@ -10,26 +9,60 @@ import {
 import { platform } from "../lib/platform";
 import { useStore } from "../lib/store";
 import {
-  Avatar, IcArrow, IcBook, IcCalendar, IcChart, IcCheck, IcHeadset, IcMsg,
-  IcOut, IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress, Stars, StatusBadge,
+  Avatar, IcArrow, IcBook, IcChart, IcCheck, IcHeadset, IcOut, IcPlus, IcTarget,
+  IcWallet, Modal, Progress,
 } from "../lib/ui";
 
-type Tab = "overview" | "courses" | "seminars" | "bookings" | "wallet" | "reviews" | "settings";
+type Tab = "overview" | "courses" | "consultation" | "wallet" | "settings";
 
 const TABS: { id: Tab; label: string; ic: React.ReactNode }[] = [
   { id: "overview", label: "نمای کلی", ic: <IcChart className="h-5 w-5" /> },
   { id: "courses", label: "دوره‌های من", ic: <IcBook className="h-5 w-5" /> },
-  { id: "seminars", label: "سمینارهای من", ic: <IcUsers className="h-5 w-5" /> },
-  { id: "bookings", label: "مشاوره‌ها", ic: <IcHeadset className="h-5 w-5" /> },
+  { id: "consultation", label: "مشاوره", ic: <IcHeadset className="h-5 w-5" /> },
   { id: "wallet", label: "پرداخت‌ها", ic: <IcWallet className="h-5 w-5" /> },
-  { id: "reviews", label: "نظرات من", ic: <IcMsg className="h-5 w-5" /> },
   { id: "settings", label: "تنظیمات", ic: <IcTarget className="h-5 w-5" /> },
 ];
 
+const CONSULT_STATUS_FA: Record<MyConsultation["status"], string> = {
+  NEW: "ثبت شده — در انتظار بررسی",
+  READ: "در حال پیگیری",
+  ANSWERED: "پاسخ داده شد",
+  ARCHIVED: "بایگانی شده",
+};
+
+function ConsultationCard({ item }: { item: MyConsultation }) {
+  const d = item.details;
+  return (
+    <div className="rounded-xl border border-slate-800 bg-ink p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-black text-slate-100">{d ? `${d.counselorName} · پایهٔ ${d.grade}` : item.subject}</p>
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${item.status === "ANSWERED" ? "bg-turq/15 text-turq" : item.status === "NEW" ? "bg-saff/15 text-saff" : "bg-slate-700/60 text-slate-300"}`}>
+          {CONSULT_STATUS_FA[item.status]}
+        </span>
+      </div>
+      {d && (
+        <p className="mt-2 text-xs text-slate-500">
+          زمان پیشنهادی: {d.date ? jDate(Date.parse(`${d.date}T00:00:00Z`)) : "—"} · ساعت {fa(d.time)} · {d.format === "online" ? "آنلاین" : "حضوری"}
+          {d.quotedPrice !== undefined ? ` · ${money(d.quotedPrice)} تومان پس از تأیید` : ""}
+        </p>
+      )}
+      <p className="mt-1 text-xs text-slate-500">ثبت درخواست: {jDate(Date.parse(item.createdAt))}</p>
+      {item.reply && (
+        <div className="mt-3 rounded-lg border border-turq/30 bg-turq/5 p-3 text-sm leading-7 text-slate-200">
+          <p className="mb-1 flex items-center gap-1 text-[11px] font-black text-turq"><IcCheck className="h-3.5 w-3.5" /> پاسخ تیم مشاوره</p>
+          <p className="whitespace-pre-wrap">{item.reply}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Dashboard() {
-  const { state, user, logout, setProfile, toast } = useStore();
+  const { user, logout, setProfile, toast } = useStore();
   const nav = useNavigate();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [params] = useSearchParams();
+  const initialTab = TABS.some((t) => t.id === params.get("tab")) ? (params.get("tab") as Tab) : "overview";
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
   const [pName, setPName] = useState("");
@@ -38,6 +71,7 @@ export default function Dashboard() {
   const ordersState = useAsync(() => paymentsApi.myOrders({ limit: 50 }), []);
   const invoicesState = useAsync(() => paymentsApi.myInvoices(), []);
   const gatewayState = useAsync(() => paymentsApi.status(), []);
+  const consultationsState = useAsync(() => api.myConsultations(), []);
   const invoiceState = useAsync(
     () => (invoiceOrderId ? paymentsApi.invoice(invoiceOrderId) : Promise.resolve(null)),
     [invoiceOrderId],
@@ -52,12 +86,8 @@ export default function Dashboard() {
   const invoices = invoicesState.data ?? [];
   const paidOrders = orders.filter((o) => o.status === "PAID");
   const gatewayEnabled = Boolean(gatewayState.data?.enabled);
-  const mySeminars = state.seminars.filter((s) => user.seminars.includes(s.id));
-  const myBookings = state.bookings.filter((b) => b.userId === user.id);
-  const myReviews = state.reviews.filter((r) => r.userId === user.id);
-  const counselor = COUNSELORS.find((c) => c.id === user.counselorId);
-  const nextBooking = myBookings.find((b) => b.status === "accepted" || b.status === "pending");
   const doneCourses = myCourses.filter((c) => c.progress.percent >= 100);
+  const consultations = consultationsState.data?.items ?? [];
 
   const resumePayment = async (order: ApiOrder) => {
     setPayingId(order.id);
@@ -114,19 +144,6 @@ export default function Dashboard() {
               {t.label}
             </button>
           ))}
-          {counselor && (
-            <div className="mt-2 hidden rounded-xl border border-saff/30 bg-saff/5 p-4 lg:block">
-              <p className="text-[11px] font-black text-saff">مشاور اختصاصی تو</p>
-              <div className="mt-2 flex items-center gap-2.5">
-                <Avatar name={counselor.name} className="h-10 w-10 text-xs" />
-                <div>
-                  <p className="text-sm font-black text-slate-100">{counselor.name}</p>
-                  <p className="text-[10px] text-slate-500">{counselor.rank}</p>
-                </div>
-              </div>
-              <Link to="/konkur" className="mt-3 block text-center text-xs font-black text-saff transition hover:text-amber-300">رزرو جلسهٔ بعدی ←</Link>
-            </div>
-          )}
         </aside>
 
         {/* محتوا */}
@@ -136,8 +153,9 @@ export default function Dashboard() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {stat("سفارش‌های پرداخت‌شده", fa(paidOrders.length), "text-saff")}
                 {stat("دوره‌های فعال", fa(myCourses.length), "text-turq")}
-                {stat("سمینارهای من", fa(mySeminars.length), "text-turq")}
+                {stat("فاکتورهای صادرشده", fa(invoices.length), "text-turq")}
                 {stat("دورهٔ کامل‌شده", fa(doneCourses.length), "text-coral")}
+                {stat("درخواست مشاورهٔ باز", fa(consultations.filter((c) => c.status === "NEW" || c.status === "READ").length), "text-sky-300")}
               </div>
 
               {/* دوره‌های در حال پیشرفت */}
@@ -172,27 +190,16 @@ export default function Dashboard() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                {/* مشاورهٔ بعدی */}
+                {/* خلاصهٔ پرداخت‌ها (دادهٔ واقعی از API) */}
                 <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
-                  <h2 className="font-display text-xl text-slate-100">مشاورهٔ بعدی</h2>
-                  {nextBooking ? (
-                    <div className="mt-4 flex items-center gap-4 rounded-lg bg-ink p-4">
-                      <Avatar name={COUNSELORS.find((x) => x.id === nextBooking.counselorId)?.name ?? "مشاور"} className="h-12 w-12" />
-                      <div className="flex-1">
-                        <p className="text-sm font-black text-slate-100">{COUNSELORS.find((x) => x.id === nextBooking.counselorId)?.name}</p>
-                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                          <IcCalendar className="h-4 w-4 text-turq" /> {nextBooking.date} — ساعت {nextBooking.time} · {nextBooking.format}
-                        </p>
-                      </div>
-                      <span className={`rounded-full px-3 py-1 text-[11px] font-black ${nextBooking.status === "accepted" ? "bg-turq/12 text-turq" : "bg-saff/12 text-saff"}`}>
-                        {nextBooking.status === "accepted" ? "تأییدشده" : "در انتظار تأیید"}
-                      </span>
-                    </div>
-                  ) : (
-                    <p className="mt-4 rounded-lg bg-ink p-5 text-sm text-slate-500">
-                      جلسه‌ای نداری. <Link to="/konkur" className="font-black text-saff">مشاوره رزرو کن ←</Link>
-                    </p>
-                  )}
+                  <h2 className="font-display text-xl text-slate-100">پرداخت‌ها</h2>
+                  <p className="mt-3 font-display text-3xl text-saff">{money(paidOrders.reduce((sum, o) => sum + o.total, 0))}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {fa(paidOrders.length)} سفارش پرداخت‌شده · {fa(orders.filter((o) => o.status === "PENDING").length)} در انتظار پرداخت
+                  </p>
+                  <button onClick={() => setTab("wallet")} className="btn-ghost mt-4 !py-2 text-xs">
+                    <IcWallet className="h-4 w-4" /> سفارش‌ها و فاکتورها
+                  </button>
                 </div>
 
                 {/* آخرین سفارش‌ها */}
@@ -245,69 +252,29 @@ export default function Dashboard() {
             </div>
           )}
 
-          {tab === "seminars" && (
-            <div className="space-y-4">
-              {mySeminars.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-700 p-14 text-center">
-                  <p className="font-display text-2xl text-slate-300">در سمیناری ثبت‌نام نکرده‌ای</p>
-                  <Link to="/seminars" className="btn-turq mt-5">دیدن سمینارها</Link>
-                </div>
-              ) : (
-                mySeminars.map((s) => {
-                  const st = seminarStatus(s);
-                  return (
-                    <div key={s.id} className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-ink2/70 p-5 sm:flex-row sm:items-center">
-                      <img src={FIELD_IMG[s.field]} alt="" className="h-20 w-full rounded-lg object-cover sm:w-32" />
-                      <div className="flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-xl text-slate-100">سمینار {s.title}</h3>
-                          <StatusBadge status={st} />
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500">{s.teacher} · {jDate(s.start)} ساعت {fa(new Date(s.start).getHours())}:{fa(String(new Date(s.start).getMinutes()).padStart(2, "0"))}</p>
-                      </div>
-                      <Link to={`/seminars/${s.id}`} className={`shrink-0 justify-center !py-2 text-sm ${st === "ended" ? "btn-saff" : "btn-turq"}`}>
-                        {st === "ended" ? "شرکت در نظرسنجی" : "صفحهٔ سمینار"}
-                      </Link>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
 
-          {tab === "bookings" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-2xl text-slate-100">جلسات مشاوره</h2>
-                <Link to="/konkur" className="btn-saff !py-2 text-sm"><IcPlus className="h-4 w-4" /> رزرو جدید</Link>
-              </div>
-              {myBookings.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-700 p-14 text-center text-slate-500">
-                  هنوز جلسه‌ای رزرو نکرده‌ای؛ یک مشاور رتبه‌برتر می‌تواند مسیرت را کوتاه کند.
+          {tab === "consultation" && (
+            <div className="space-y-6">
+              <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl text-slate-100">درخواست‌های مشاوره</h2>
+                    <p className="mt-1 text-xs text-slate-500">پاسخ تیم مشاوره همین‌جا نمایش داده می‌شود و با پیامک هم خبرت می‌کنیم.</p>
+                  </div>
+                  <Link to="/konkur" className="btn-saff !py-2 text-xs"><IcPlus className="h-4 w-4" /> درخواست مشاورهٔ تازه</Link>
                 </div>
-              ) : (
-                myBookings.map((b) => {
-                  const c = COUNSELORS.find((x) => x.id === b.counselorId);
-                  return (
-                    <div key={b.id} className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-800 bg-ink2/70 p-5">
-                      <Avatar name={c?.name ?? "مشاور"} className="h-12 w-12" />
-                      <div className="flex-1">
-                        <p className="text-sm font-black text-slate-100">{c?.name} <span className="mr-1 text-xs font-normal text-slate-500">({c?.rank})</span></p>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
-                          <span className="flex items-center gap-1"><IcCalendar className="h-3.5 w-3.5 text-turq" />{b.date} — {b.time}</span>
-                          <span>{b.format}</span>
-                          <span>پایه: {b.grade}</span>
-                        </p>
-                      </div>
-                      <span className={`rounded-full px-3 py-1 text-[11px] font-black ${
-                        b.status === "accepted" ? "bg-turq/12 text-turq" : b.status === "pending" ? "bg-saff/12 text-saff" : "bg-coral/12 text-coral"
-                      }`}>
-                        {b.status === "accepted" ? "تأییدشده" : b.status === "pending" ? "در انتظار تأیید" : "ردشده"}
-                      </span>
-                    </div>
-                  );
-                })
-              )}
+                {consultationsState.loading ? (
+                  <p className="text-sm text-slate-500">در حال بارگذاری…</p>
+                ) : consultationsState.error ? (
+                  <p className="text-sm text-coral">{consultationsState.error}</p>
+                ) : consultations.length === 0 ? (
+                  <p className="rounded-lg bg-ink p-5 text-sm text-slate-500">
+                    هنوز درخواست مشاوره‌ای نداری. <Link to="/konkur" className="font-black text-saff">از اینجا یک درخواست ثبت کن ←</Link>
+                  </p>
+                ) : (
+                  <div className="space-y-3">{consultations.map((c) => <ConsultationCard key={c.id} item={c} />)}</div>
+                )}
+              </div>
             </div>
           )}
 
@@ -390,36 +357,6 @@ export default function Dashboard() {
             </div>
           )}
 
-          {tab === "reviews" && (
-            <div className="space-y-4">
-              {myReviews.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-700 p-14 text-center text-slate-500">
-                  هنوز نظری ثبت نکرده‌ای؛ بعد از هر دوره یا سمینار، نظرت به بقیه کمک می‌کند.
-                </div>
-              ) : (
-                myReviews.map((r) => {
-                  const target = r.kind === "course"
-                    ? state.courses.find((c) => c.id === r.targetId)?.title
-                    : `سمینار ${state.seminars.find((s) => s.id === r.targetId)?.title ?? ""}`;
-                  return (
-                    <div key={r.id} className="rounded-xl border border-slate-800 bg-ink2/70 p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-black text-slate-100">{target}</p>
-                        <div className="flex items-center gap-3">
-                          <Stars value={r.rating} size="w-3.5 h-3.5" />
-                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${r.approved ? "bg-turq/12 text-turq" : "bg-saff/12 text-saff"}`}>
-                            {r.approved ? "منتشرشده" : "در انتظار تأیید"}
-                          </span>
-                        </div>
-                      </div>
-                      <p className="mt-2 text-sm leading-7 text-slate-400">{r.comment}</p>
-                      <p className="mt-2 text-[11px] text-slate-600">{jDate(r.date)}</p>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
 
           {tab === "settings" && (
             <div className="max-w-lg space-y-4">
@@ -439,7 +376,7 @@ export default function Dashboard() {
               </div>
               <div className="rounded-xl border border-coral/30 bg-coral/5 p-6">
                 <h2 className="font-display text-xl text-coral">خروج از حساب</h2>
-                <p className="mt-2 text-sm text-slate-400">دوره‌ها و کیف پولت حفظ می‌شود؛ هر وقت خواستی برگرد.</p>
+                <p className="mt-2 text-sm text-slate-400">دوره‌ها و سوابق پرداختت حفظ می‌شود؛ هر وقت خواستی برگرد.</p>
                 <button onClick={() => { logout(); nav("/"); }} className="btn-ghost mt-4 !border-coral/40 !text-coral hover:!border-coral">
                   <IcOut className="h-4 w-4" /> خروج
                 </button>

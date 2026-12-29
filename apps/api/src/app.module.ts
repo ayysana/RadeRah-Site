@@ -10,6 +10,7 @@ import { EnrollmentsModule } from './enrollments/enrollments.module.js';
 import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notification.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { SupportModule } from './support/support.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
@@ -32,6 +33,7 @@ import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
     PaymentsModule,
     NotificationsModule,
     JobsModule,
+    SupportModule,
     HealthModule,
   ],
 })

@@ -162,6 +162,16 @@ their sessions) when re-run with the same email.
 - `RequireAuth` guards `/dashboard` and `/admin` (admin-only); expired
   sessions surface a toast and return the user to the login page.
 
+### Support requests & counselling (Phase 9)
+
+- `/contact` stores the message in `support_requests` and e-mails a copy to
+  `site.supportEmail`; the team triages it under `/admin/requests`.
+- Seminar pages and the counselling page create tracked requests (no payment or
+  seat count is simulated in the browser); students read the team's reply in
+  `/dashboard?tab=consultation`. Details: `docs/support-requests.md`.
+- Existing articles can be loaded with
+  `node dist/scripts/import-articles.js --dir ./content/articles` (see `docs/content.md`).
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push/PR:

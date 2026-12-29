@@ -33,6 +33,8 @@ export interface AdminOverview {
     gatewayEnabled: boolean;
   };
   video: { licensesByStatus: Record<string, number>; configured: boolean };
+  /** Inbound messages & requests from the public forms. */
+  support: { byStatus: Record<string, number>; newCount: number; open: number };
   series: Array<{ date: string; students: number; orders: number; revenue: number }>;
   recentActivity: Array<{
     id: string;
@@ -97,6 +99,7 @@ export class AdminStatsService {
       revenue30d,
       needsRefundCount,
       licenseStatusGroups,
+      supportStatusGroups,
       series,
       recentActivity,
     ] = await Promise.all([
@@ -130,6 +133,7 @@ export class AdminStatsService {
       }),
       this.prisma.payment.count({ where: { errorCode: 'order_not_payable_needs_refund', status: 'VERIFIED' } }),
       this.prisma.spotPlayerLicense.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.supportRequest.groupBy({ by: ['status'], _count: { _all: true } }),
       this.dailySeries(since30, today),
       this.prisma.auditLog.findMany({
         take: 12,
@@ -154,6 +158,7 @@ export class AdminStatsService {
     for (const group of orderStatusGroups) ordersByStatus[group.status] = group._count._all;
     const licensesByStatus: Record<string, number> = {};
     for (const group of licenseStatusGroups) licensesByStatus[group.status] = group._count._all;
+    const supportByStatus = countBy(supportStatusGroups.map((g) => ({ status: g.status, count: g._count._all })));
 
     return {
       generatedAt: now.toISOString(),
@@ -193,6 +198,11 @@ export class AdminStatsService {
         gatewayEnabled: this.config.get('PAYMENT_ENABLED', { infer: true }) === true,
       },
       video: { licensesByStatus, configured: this.spotplayer.isConfigured() },
+      support: {
+        byStatus: supportByStatus,
+        newCount: supportByStatus.NEW ?? 0,
+        open: (supportByStatus.NEW ?? 0) + (supportByStatus.READ ?? 0),
+      },
       series,
       recentActivity: recentActivity.map((entry) => ({
         id: entry.id,

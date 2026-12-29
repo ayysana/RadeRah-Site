@@ -12,6 +12,7 @@ vi.hoisted(() => {
     RATE_LIMIT_MAX: '10',
     RATE_LIMIT_AUTH_MAX: '5',
     RATE_LIMIT_UPLOAD_MAX: '2',
+    RATE_LIMIT_CONTACT_MAX: '3',
     RATE_LIMIT_WINDOW_MS: '60000',
   });
 });
@@ -43,6 +44,7 @@ describe('Rate limiting (e2e, dedicated app with tiny limits via hoisted env)', 
 
   afterAll(async () => {
     await prisma.auditLog.deleteMany({});
+    await prisma.supportRequest.deleteMany({});
     await prisma.notificationLog.deleteMany({});
     await prisma.session.deleteMany({});
     await prisma.user.deleteMany({});
@@ -84,6 +86,19 @@ describe('Rate limiting (e2e, dedicated app with tiny limits via hoisted env)', 
       .send({ phone: '989120000099' })
       .expect(429);
     expect(limited.headers['x-ratelimit-limit']).toBe('5');
+  });
+
+  it('gives the public contact form its own small budget', async () => {
+    const payload = { name: 'رضا قاسمی', email: 'reza@example.com', subject: 'سوال', body: 'یک پیام نسبتاً بلند برای آزمون' };
+    for (let i = 0; i < 3; i += 1) {
+      await request(app.getHttpServer()).post('/api/v1/contact').set('Origin', ORIGIN).set('X-Forwarded-For', '10.0.0.30').send(payload).expect(200);
+    }
+    const limited = await request(app.getHttpServer()).post('/api/v1/contact').set('Origin', ORIGIN).set('X-Forwarded-For', '10.0.0.30').send(payload).expect(429);
+    expect(limited.headers['x-ratelimit-limit']).toBe('3');
+    expect(limited.headers['retry-after']).toMatch(/^\d+$/);
+    // A different visitor is unaffected.
+    await request(app.getHttpServer()).post('/api/v1/contact').set('Origin', ORIGIN).set('X-Forwarded-For', '10.0.0.31').send(payload).expect(200);
+    await prisma.supportRequest.deleteMany({});
   });
 
   it('limits uploads separately and leaves other IPs untouched', async () => {

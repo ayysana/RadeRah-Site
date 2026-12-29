@@ -16,6 +16,7 @@ export function createRateLimitMiddleware(config: ConfigService<EnvironmentVaria
     max: config.get('RATE_LIMIT_MAX', { infer: true }),
     authMax: config.get('RATE_LIMIT_AUTH_MAX', { infer: true }),
     uploadMax: config.get('RATE_LIMIT_UPLOAD_MAX', { infer: true }),
+    contactMax: config.get('RATE_LIMIT_CONTACT_MAX', { infer: true }),
   });
 
   return (req: Request, res: Response, next: NextFunction): void => {

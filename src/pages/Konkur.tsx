@@ -1,26 +1,38 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  COUNSELORS, FIELDS, FIELD_IMG, TIME_SLOTS, fa, jDate, money,
+  COUNSELORS, FIELDS, FIELD_IMG, fa, jDate, money,
   type FieldId,
 } from "../lib/data";
+import { api } from "../lib/api";
 import { useStore } from "../lib/store";
 import {
   Avatar, FieldTag, IcArrow, IcCalendar, IcCheck, IcChev, IcClock, IcHeadset,
   IcTarget, IcUsers, Reveal, SectionHead, Stars,
 } from "../lib/ui";
 
-const NEXT_DAYS = Array.from({ length: 7 }, (_, i) => jDate(Date.now() + (i + 1) * 86_400_000));
+/** Next seven days as ISO dates (sent to the API) with Jalali labels (shown). */
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+const NEXT_DAYS = Array.from({ length: 7 }, (_, i) => {
+  const d = new Date(Date.now() + (i + 1) * 86_400_000);
+  return { iso: isoDay(d), label: jDate(d.getTime()) };
+});
+/** Time slots in HH:MM (API) — the Persian labels come from fa(). */
+const SLOTS = ["10:00", "11:30", "13:00", "16:00", "17:30", "19:00", "20:30"];
 
 export default function Konkur() {
-  const { user, addBooking, toast } = useStore();
+  const { user, toast } = useStore();
   const nav = useNavigate();
   const [field, setField] = useState<FieldId>("exp");
   const [counselorId, setCounselorId] = useState("c1");
   const [grade, setGrade] = useState("دوازدهم");
-  const [format, setFormat] = useState("آنلاین");
-  const [date, setDate] = useState(NEXT_DAYS[1]);
-  const [time, setTime] = useState(TIME_SLOTS[4]);
+  const [format, setFormat] = useState<"online" | "inperson">("online");
+  const [date, setDate] = useState(NEXT_DAYS[1].iso);
+  const [time, setTime] = useState(SLOTS[4]);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
 
   const f = FIELDS.find((x) => x.id === field)!;
   const counselors = useMemo(
@@ -35,22 +47,30 @@ export default function Konkur() {
     if (first) setCounselorId(first.id);
   };
 
-  const submit = () => {
+  // درخواست مشاوره یک رکورد واقعی است: در پایگاه‌داده ذخیره می‌شود، تیم
+  // پشتیبانی آن را می‌بیند و پاسخ را ثبت می‌کند؛ دانش‌آموز پاسخ را در
+  // داشبورد می‌خواند. پرداخت پس از تأیید وقت انجام می‌شود، نه اینجا.
+  const submit = async () => {
     if (!user) {
-      toast("برای رزرو مشاوره اول وارد حساب شو.", "info");
+      toast("برای درخواست مشاوره اول وارد حساب شو.", "info");
       nav("/login");
       return;
     }
-    if (user.balance < counselor.price) {
-      toast("موجودی کیف پول کافی نیست؛ از داشبورد کیف پول را شارژ کن.", "err");
-      nav("/dashboard");
-      return;
+    setError("");
+    setSending(true);
+    try {
+      const result = await api.requestConsultation({
+        counselorId: counselor.id, counselorName: counselor.name, fieldId: field, grade, date, time, format,
+        note: note.trim() || undefined, quotedPrice: counselor.price,
+      });
+      setSent(result.id);
+      setNote("");
+      toast("درخواست مشاوره ثبت شد؛ پاسخ را از داشبورد دنبال کن.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ثبت درخواست ممکن نشد؛ دوباره تلاش کن.");
+    } finally {
+      setSending(false);
     }
-    const ok = addBooking({
-      userId: user.id, userName: user.name, counselorId: counselor.id, fieldId: field,
-      grade, date, time, format, price: counselor.price,
-    });
-    if (!ok) toast("رزرو انجام نشد؛ موجودی کافی نیست.", "err");
   };
 
   return (
@@ -156,13 +176,13 @@ export default function Konkur() {
         </div>
       </section>
 
-      {/* رزرو مشاوره */}
+      {/* درخواست مشاوره */}
       <section className="py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <SectionHead
-            overline="رزرو جلسه"
-            title="مشاورت را انتخاب کن و همین امروز رزرو کن"
-            desc="هزینهٔ جلسه از کیف پول کسر می‌شود؛ در صورت لغو تا ۲۴ ساعت قبل، تمام مبلغ برمی‌گردد."
+            overline="درخواست جلسه"
+            title="مشاورت را انتخاب کن و زمان مناسب را درخواست کن"
+            desc="درخواستت ثبت می‌شود و تیم پشتیبانی زمان جلسه را تأیید می‌کند؛ هزینهٔ جلسه پس از تأیید پرداخت می‌شود."
           />
           <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
             <div>
@@ -207,62 +227,76 @@ export default function Konkur() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-bold text-slate-400">نوع جلسه</span>
-                  <select value={format} onChange={(e) => setFormat(e.target.value)} className="inp cursor-pointer">
-                    <option value="آنلاین">آنلاین (ویدئویی)</option>
-                    <option value="حضوری">حضوری — تهران، مجتمع رَدِ راه</option>
+                  <select value={format} onChange={(e) => setFormat(e.target.value as "online" | "inperson")} className="inp cursor-pointer">
+                    <option value="online">آنلاین (ویدئویی)</option>
+                    <option value="inperson">حضوری — تهران، مجتمع رَدِ راه</option>
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-bold text-slate-400">تاریخ</span>
+                  <span className="mb-1.5 block text-xs font-bold text-slate-400">تاریخ پیشنهادی</span>
                   <select value={date} onChange={(e) => setDate(e.target.value)} className="inp cursor-pointer">
-                    {NEXT_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+                    {NEXT_DAYS.map((d) => <option key={d.iso} value={d.iso}>{d.label}</option>)}
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-bold text-slate-400">ساعت</span>
+                  <span className="mb-1.5 block text-xs font-bold text-slate-400">ساعت پیشنهادی</span>
                   <select value={time} onChange={(e) => setTime(e.target.value)} className="inp cursor-pointer">
-                    {TIME_SLOTS.map((t) => <option key={t} value={t}>{t}</option>)}
+                    {SLOTS.map((t) => <option key={t} value={t}>{fa(t.replace(":", ":"))}</option>)}
                   </select>
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-bold text-slate-400">توضیح (اختیاری)</span>
+                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="inp resize-none" placeholder="مثلاً: نمرات ریاضی‌ام افت کرده؛ می‌خواهم برنامهٔ هفتگی دقیق‌تری داشته باشم." />
                 </label>
               </div>
+              {error && <div className="mt-4 rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm font-bold text-coral">{error}</div>}
             </div>
 
             {/* خلاصه */}
             <div className="lg:sticky lg:top-24 lg:self-start">
               <div className="rounded-2xl border border-saff/30 bg-ink2 p-6 shadow-xl shadow-black/30">
-                <p className="font-display text-2xl text-slate-100">خلاصهٔ رزرو</p>
-                <div className="mt-4 space-y-3 text-sm">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <span className="text-slate-500">مشاور</span>
-                    <span className="font-black text-slate-200">{counselor.name}</span>
+                {sent ? (
+                  <div className="text-center">
+                    <p className="flex items-center justify-center gap-2 font-black text-turq"><IcCheck className="h-5 w-5" /> درخواست ثبت شد</p>
+                    <p className="mt-3 text-sm leading-7 text-slate-400">
+                      تیم پشتیبانی زمان جلسه را تأیید می‌کند و پاسخ را در داشبوردت می‌نویسد؛ با پیامک هم خبرت می‌کنیم.
+                    </p>
+                    <Link to="/dashboard?tab=consultation" className="btn-turq mt-4 w-full justify-center">پیگیری درخواست در داشبورد</Link>
+                    <button onClick={() => setSent(null)} className="btn-ghost mt-2 w-full justify-center text-xs">ثبت درخواست دیگر</button>
                   </div>
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <span className="text-slate-500">رشته / پایه</span>
-                    <span className="font-black text-slate-200">{f.name} · {grade}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <span className="flex items-center gap-1.5 text-slate-500"><IcCalendar className="h-4 w-4" /> تاریخ</span>
-                    <span className="font-black text-slate-200">{date} · {time}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <span className="flex items-center gap-1.5 text-slate-500"><IcClock className="h-4 w-4" /> مدت جلسه</span>
-                    <span className="font-black text-slate-200">۶۰ دقیقه · {format}</span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-slate-400">هزینهٔ جلسه</span>
-                    <span className="font-display text-2xl text-saff">{money(counselor.price)}</span>
-                  </div>
-                </div>
-                <button onClick={submit} className="btn-saff mt-5 w-full justify-center py-3 text-base">
-                  تأیید و رزرو جلسه
-                  <IcArrow className="h-5 w-5" />
-                </button>
-                {user ? (
-                  <p className="mt-3 text-center text-xs text-slate-500">
-                    موجودی کیف پول تو: <span className="font-black text-turq">{money(user.balance)}</span>
-                  </p>
                 ) : (
-                  <p className="mt-3 text-center text-xs text-slate-500">برای رزرو، ابتدا وارد حساب شو.</p>
+                  <>
+                    <p className="font-display text-2xl text-slate-100">خلاصهٔ درخواست</p>
+                    <div className="mt-4 space-y-3 text-sm">
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span className="text-slate-500">مشاور</span>
+                        <span className="font-black text-slate-200">{counselor.name}</span>
+                      </div>
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span className="text-slate-500">رشته / پایه</span>
+                        <span className="font-black text-slate-200">{f.name} · {grade}</span>
+                      </div>
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span className="flex items-center gap-1.5 text-slate-500"><IcCalendar className="h-4 w-4" /> تاریخ</span>
+                        <span className="font-black text-slate-200">{NEXT_DAYS.find((d) => d.iso === date)?.label ?? date} · {fa(time)}</span>
+                      </div>
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span className="flex items-center gap-1.5 text-slate-500"><IcClock className="h-4 w-4" /> مدت جلسه</span>
+                        <span className="font-black text-slate-200">۶۰ دقیقه · {format === "online" ? "آنلاین" : "حضوری"}</span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-slate-400">هزینهٔ جلسه (پس از تأیید)</span>
+                        <span className="font-display text-2xl text-saff">{money(counselor.price)}</span>
+                      </div>
+                    </div>
+                    <button onClick={submit} disabled={sending} className="btn-saff mt-5 w-full justify-center py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">
+                      {sending ? "در حال ثبت…" : "ثبت درخواست مشاوره"}
+                      <IcArrow className="h-5 w-5" />
+                    </button>
+                    <p className="mt-3 text-center text-xs leading-6 text-slate-500">
+                      {user ? "پاسخ در «داشبورد ← مشاوره» و از طریق پیامک به اطلاع تو می‌رسد." : "برای ثبت درخواست، ابتدا وارد حساب شو."}
+                    </p>
+                  </>
                 )}
               </div>
             </div>

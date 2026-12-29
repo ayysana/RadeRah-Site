@@ -41,6 +41,9 @@ export const STATUS_FA: Record<string, string> = {
   REFUNDED: "بازگشت‌خورده",
   INITIATED: "آغازشده",
   VERIFIED: "تأییدشده",
+  NEW: "جدید",
+  READ: "در حال پیگیری",
+  ANSWERED: "پاسخ داده شد",
 };
 
 const PILL: Record<string, string> = {
@@ -55,6 +58,7 @@ const PILL_FOR: Record<string, string> = {
   ACTIVE: "green", EXPIRED: "amber", REVOKED: "red", FAILED: "red", DISABLED: "red",
   PENDING: "amber", PAID: "green", CANCELED: "gray", REFUNDED: "red",
   INITIATED: "amber", VERIFIED: "green",
+  NEW: "amber", READ: "blue", ANSWERED: "green",
   STUDENT: "blue", EDITOR: "blue", ADMIN: "amber", SUPERADMIN: "red",
 };
 

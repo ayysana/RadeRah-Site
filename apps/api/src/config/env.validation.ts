@@ -557,6 +557,13 @@ export class EnvironmentVariables {
   @IsOptional()
   RATE_LIMIT_UPLOAD_MAX: number = 20;
 
+  @IsInt()
+  @Min(2)
+  @Max(60)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_CONTACT_MAX: number = 5;
+
   /** "json" is the default in production (one object per line). */
   @IsEnum(LogFormat)
   @IsOptional()

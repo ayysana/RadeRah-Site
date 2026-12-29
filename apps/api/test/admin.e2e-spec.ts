@@ -16,6 +16,7 @@ import {
 } from './helpers.js';
 
 async function wipe(prisma: PrismaService) {
+  await prisma.supportRequest.deleteMany({});
   await prisma.notificationLog.deleteMany({});
   await prisma.systemSetting.deleteMany({});
   await prisma.otpRequest.deleteMany({});

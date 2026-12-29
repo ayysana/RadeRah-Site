@@ -4,10 +4,10 @@ import {
   FIELDS, FIELD_IMG, fa, jDate, jTime, money, seminarStatus, weekDay,
   type FieldId, type SeminarStatus,
 } from "../lib/data";
-import { avgRating, useStore } from "../lib/store";
+import { useStore } from "../lib/store";
 import {
-  Avatar, FieldTag, IcArrow, IcCalendar, IcCheck, IcClock, IcLock, IcMic, IcUsers,
-  Progress, Reveal, SectionHead, Stars, StatusBadge,
+  Avatar, FieldTag, IcArrow, IcCalendar, IcClock, IcMail, IcMic,
+  Reveal, StatusBadge,
 } from "../lib/ui";
 
 const FILTERS: { id: SeminarStatus | "all"; label: string }[] = [
@@ -92,7 +92,6 @@ export function Seminars() {
               {list.map((s, i) => {
                 const st = seminarStatus(s);
                 const fld = FIELDS.find((x) => x.id === s.field)!;
-                const r = avgRating(state.reviews, "seminar", s.id);
                 return (
                   <Reveal key={s.id} delay={(i % 3) * 90}>
                     <Link to={`/seminars/${s.id}`} className="card-hover group block h-full overflow-hidden rounded-xl border border-slate-800 bg-ink2/70">
@@ -112,11 +111,6 @@ export function Seminars() {
                             <p className="text-sm font-black text-slate-200">{s.teacher}</p>
                             <p className="text-[11px] text-slate-500">مدرس سمینار</p>
                           </div>
-                          {r.count > 0 && (
-                            <span className="mr-auto flex items-center gap-1 text-xs font-bold text-slate-400">
-                              <Stars value={r.avg} size="w-3.5 h-3.5" /> {fa(r.avg.toFixed(1))}
-                            </span>
-                          )}
                         </div>
                         <p className="mt-3 line-clamp-2 text-sm leading-7 text-slate-400">{s.intro}</p>
                         <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-4 text-xs text-slate-500">
@@ -142,11 +136,8 @@ export function Seminars() {
 /* ---------- صفحهٔ سمینار ---------- */
 export function SeminarDetail() {
   const { id } = useParams();
-  const { state, user, registerSeminar, addReview, toast } = useStore();
-  const nav = useNavigate();
+  const { state } = useStore();
   const s = state.seminars.find((x) => x.id === id);
-  const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState("");
 
   if (!s) {
     return (
@@ -159,23 +150,10 @@ export function SeminarDetail() {
 
   const st = seminarStatus(s);
   const fld = FIELDS.find((x) => x.id === s.field)!;
-  const isReg = !!user && user.seminars.includes(s.id);
-  const canReview = st === "ended" && isReg;
-  const reviews = state.reviews.filter((r) => r.kind === "seminar" && r.targetId === s.id && r.approved);
-  const myReview = user && state.reviews.find((r) => r.kind === "seminar" && r.targetId === s.id && r.userId === user.id);
-
-  const onRegister = () => {
-    if (!user) { toast("اول وارد حساب شو تا ثبت‌نام انجام شود.", "info"); nav("/login"); return; }
-    if (user.balance < s.price) { toast("موجودی کیف پول کافی نیست؛ از داشبورد شارژش کن.", "err"); return; }
-    registerSeminar(s.id);
-  };
-
-  const onReview = () => {
-    if (rating === 0) { toast("اول امتیاز ستاره‌ای بده.", "err"); return; }
-    if (comment.trim().length < 5) { toast("نظرت را کمی کامل‌تر بنویس.", "err"); return; }
-    addReview("seminar", s.id, rating, comment.trim());
-    setRating(0); setComment("");
-  };
+  // ثبت‌نام سمینار یک «درخواست» است: فرم تماس پر می‌شود، پیام در پایگاه‌داده
+  // ثبت می‌شود و تیم پشتیبانی ظرفیت و لینک پرداخت را پاسخ می‌دهد. هیچ پرداخت
+  // یا ظرفیت‌سازی در مرورگر شبیه‌سازی نمی‌شود.
+  const requestLink = `/contact?seminar=${encodeURIComponent(s.title)}`;
 
   return (
     <>
@@ -189,7 +167,7 @@ export function SeminarDetail() {
               <div className="flex flex-wrap items-center gap-3">
                 <StatusBadge status={st} />
                 <FieldTag f={s.field} name={`رشتهٔ ${fld.name}`} />
-                {st === "live" && <span className="text-xs font-bold text-coral">همین حالا زنده است — بپیوند!</span>}
+                {st === "live" && <span className="text-xs font-bold text-coral">همین حالا در حال برگزاری است</span>}
               </div>
               <h1 className="mt-4 font-display text-4xl leading-tight text-slate-50 sm:text-6xl">سمینار معرفی رشتهٔ {s.title}</h1>
               <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-400">
@@ -249,116 +227,48 @@ export function SeminarDetail() {
               </div>
             </Reveal>
 
-            {/* نظرسنجی */}
             <Reveal delay={180}>
-              <div id="survey" className={`rounded-xl border p-6 ${canReview ? "border-turq/50 bg-turq/5" : "border-slate-800 bg-ink2/70"}`}>
-                <h2 className="flex items-center gap-2 font-display text-2xl text-slate-100">
-                  نظرسنجی سمینار
-                  {!canReview && <IcLock className="h-5 w-5 text-slate-500" />}
-                </h2>
-
-                {!canReview && (
-                  <p className="mt-3 flex items-start gap-2 rounded-lg bg-ink px-4 py-3 text-sm leading-7 text-slate-400">
-                    <IcLock className="mt-1 h-4 w-4 shrink-0 text-saff" />
-                    {st !== "ended"
-                      ? `نظرسنجی پس از پایان سمینار فعال می‌شود (پایان: ${jDate(s.end)} ساعت ${jTime(s.end)}).`
-                      : "نظرسنجی فقط برای شرکت‌کنندگان سمینار فعال است؛ ابتدا ثبت‌نام کن."}
-                  </p>
-                )}
-
-                {canReview && !myReview && (
-                  <div className="mt-4 space-y-4">
-                    <div>
-                      <p className="mb-2 text-sm font-bold text-slate-300">به این سمینار چند ستاره می‌دهی؟</p>
-                      <Stars value={rating} onChange={setRating} size="w-8 h-8" />
-                    </div>
-                    <textarea
-                      value={comment}
-                      onChange={(e) => setComment(e.target.value)}
-                      rows={4}
-                      placeholder="تجربه‌ات از سمینار را بنویس؛ چه چیزی یاد گرفتی؟ چه پیشنهادی داری؟"
-                      className="inp resize-none"
-                    />
-                    <button onClick={onReview} className="btn-turq">ثبت نظر و امتیاز</button>
-                  </div>
-                )}
-                {canReview && myReview && (
-                  <p className="mt-3 flex items-center gap-2 text-sm font-bold text-turq">
-                    <IcCheck className="h-5 w-5" /> نظر تو ثبت شد — {myReview.approved ? "منتشر شده است." : "در انتظار تأیید مدیریت است."}
-                  </p>
-                )}
-
-                {reviews.length > 0 && (
-                  <div className="mt-6 space-y-4 border-t border-slate-800 pt-5">
-                    <p className="text-sm font-black text-slate-300">نظر شرکت‌کنندگان ({fa(reviews.length)})</p>
-                    {reviews.map((r) => (
-                      <div key={r.id} className="rounded-lg bg-ink p-4">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <Avatar name={r.userName} className="h-8 w-8 text-[10px]" />
-                            <p className="text-sm font-black text-slate-200">{r.userName}</p>
-                          </div>
-                          <Stars value={r.rating} size="w-3.5 h-3.5" />
-                        </div>
-                        <p className="mt-2 text-sm leading-7 text-slate-400">{r.comment}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6 text-sm leading-7 text-slate-400">
+                <h2 className="font-display text-2xl text-slate-100">چطور شرکت کنم؟</h2>
+                <ol className="mt-4 space-y-3">
+                  <li className="flex gap-3"><span className="font-black text-turq">۱.</span> فرم «درخواست شرکت» را پر کن (نام، شماره موبایل یا ایمیل).</li>
+                  <li className="flex gap-3"><span className="font-black text-turq">۲.</span> درخواستت ثبت می‌شود و تیم پشتیبانی ظرفیت و هزینهٔ شرکت را از طرف همان راهی که نوشتی به تو خبر می‌دهد.</li>
+                  <li className="flex gap-3"><span className="font-black text-turq">۳.</span> پس از تأیید، لینک پرداخت و لینک ورود به سمینار برایت ارسال می‌شود.</li>
+                </ol>
               </div>
             </Reveal>
           </div>
 
-          {/* سایدبار ثبت‌نام */}
+          {/* سایدبار درخواست */}
           <div className="lg:sticky lg:top-24 lg:self-start">
             <Reveal delay={100}>
               <div className="rounded-2xl border border-slate-700 bg-ink2 p-6 shadow-xl shadow-black/30">
-                <div className="flex items-end justify-between">
-                  <div>
-                    <p className="text-xs text-slate-500">{s.price > 0 && <span className="ml-2 line-through">{money(s.price * 2)}</span>}هزینهٔ شرکت</p>
-                    <p className={`font-display text-3xl ${s.price === 0 ? "text-turq" : "text-saff"}`}>{s.price === 0 ? "رایگان" : money(s.price)}</p>
-                  </div>
-                  <span className="rounded-lg bg-coral/15 px-2.5 py-1 text-xs font-black text-coral">ظرفیت محدود</span>
-                </div>
-                <div className="mt-4">
-                  <div className="mb-1.5 flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-400">ظرفیت تکمیل‌شده</span>
-                    <span className="font-black text-saff">{fa(Math.min(100, Math.round((s.registered / s.capacity) * 100)))}٪</span>
-                  </div>
-                  <Progress value={(s.registered / s.capacity) * 100} />
-                  <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                    <IcUsers className="h-3.5 w-3.5" /> {fa(s.registered)} از {fa(s.capacity)} نفر ثبت‌نام کرده‌اند
-                  </p>
+                <div>
+                  <p className="text-xs text-slate-500">هزینهٔ شرکت</p>
+                  <p className={`font-display text-3xl ${s.price === 0 ? "text-turq" : "text-saff"}`}>{s.price === 0 ? "رایگان" : money(s.price)}</p>
                 </div>
                 <div className="mt-5 space-y-2.5 text-sm">
                   <p className="flex items-center justify-between"><span className="text-slate-500">زمان شروع</span><span className="font-black text-slate-200">{jDate(s.start)} · {jTime(s.start)}</span></p>
                   <p className="flex items-center justify-between"><span className="text-slate-500">مدت سمینار</span><span className="font-black text-slate-200">{fa(s.duration)} دقیقه</span></p>
                   <p className="flex items-center justify-between"><span className="text-slate-500">نحوهٔ برگزاری</span><span className="font-black text-slate-200">آنلاین و زنده</span></p>
                 </div>
-                {isReg ? (
-                  <div className="mt-5 rounded-lg border border-turq/40 bg-turq/10 p-4 text-center">
-                    <p className="flex items-center justify-center gap-2 font-black text-turq"><IcCheck className="h-5 w-5" /> ثبت‌نام شدی!</p>
-                    <p className="mt-1 text-xs text-slate-400">لینک ورود ۲ ساعت قبل از شروع پیامک می‌شود. فیلم سمینار هم در داشبوردت قرار می‌گیرد.</p>
-                    {st === "live" && <button className="btn-saff mt-3 w-full justify-center" onClick={() => toast("در حال اتصال به اتاق سمینار…", "info")}>ورود به سمینار زنده</button>}
-                  </div>
-                ) : st === "ended" ? (
-                  <div className="mt-5 rounded-lg bg-ink p-4 text-center text-sm text-slate-500">این سمینار پایان یافته؛ فیلم آن برای ثبت‌نام‌کنندگان در داشبورد موجود است.</div>
+                {st === "ended" ? (
+                  <div className="mt-5 rounded-lg bg-ink p-4 text-center text-sm text-slate-500">این سمینار پایان یافته است. برای اعلام برنامهٔ سمینارهای بعدی از فرم تماس خبر بگیر.</div>
                 ) : (
-                  <button onClick={onRegister} className="btn-saff mt-5 w-full justify-center py-3 text-base">
-                    {s.price === 0 ? "ثبت‌نام رایگان" : "ثبت‌نام و پرداخت"}
+                  <Link to={requestLink} className="btn-saff mt-5 w-full justify-center py-3 text-base">
+                    درخواست شرکت در این سمینار
                     <IcArrow className="h-5 w-5" />
-                  </button>
+                  </Link>
                 )}
-                {user && !isReg && s.price > 0 && (
-                  <p className="mt-3 text-center text-xs text-slate-500">موجودی کیف پول: <span className="font-black text-turq">{money(user.balance)}</span></p>
-                )}
-                {!user && <p className="mt-3 text-center text-xs text-slate-500">برای ثبت‌نام، ابتدا وارد حساب شو.</p>}
+                <p className="mt-3 flex items-start gap-1.5 text-xs leading-6 text-slate-500">
+                  <IcMail className="mt-1 h-3.5 w-3.5 shrink-0" /> ثبت‌نام سمینار با تأیید پشتیبانی کامل می‌شود؛ پرداخت پس از تأیید ظرفیت انجام می‌شود.
+                </p>
               </div>
             </Reveal>
             <Reveal delay={200}>
               <div className="mt-5 rounded-xl border border-slate-800 bg-ink2/70 p-5 text-sm leading-7 text-slate-400">
                 <p className="font-black text-slate-200">🎁 تضمین رَدِ راه</p>
-                اگر از کیفیت سمینار راضی نبودی، تا ۲۴ ساعت بعد کل هزینه به کیف پولت برمی‌گردد.
+                اگر از کیفیت سمینار راضی نبودی، تا ۲۴ ساعت بعد کل هزینه بازگردانده می‌شود.
               </div>
             </Reveal>
           </div>

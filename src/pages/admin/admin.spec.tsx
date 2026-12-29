@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreProvider } from "../../lib/store";
-import type { ApiOverview, ApiUserRow } from "../../lib/admin";
+import type { ApiOverview, ApiSupportRequest, ApiUserRow } from "../../lib/admin";
 import { num } from "../../lib/data";
 
 vi.mock("../../lib/api", async () => {
@@ -28,6 +28,8 @@ const adminApi = vi.hoisted(() => ({
   files: vi.fn(),
   paymentStatus: vi.fn(),
   spotplayerStatus: vi.fn(),
+  supportRequests: vi.fn(),
+  setSupportStatus: vi.fn(),
 }));
 
 vi.mock("../../lib/admin", async () => {
@@ -40,6 +42,7 @@ import AdminShell, { AdminIndex } from "./AdminShell";
 import Overview from "./Overview";
 import Students from "./Students";
 import Settings from "./Settings";
+import Requests from "./Requests";
 
 const me = api.me as unknown as ReturnType<typeof vi.fn>;
 
@@ -54,6 +57,7 @@ function mountAs(role: "EDITOR" | "ADMIN" | "SUPERADMIN", path = "/admin/overvie
             <Route path="overview" element={<Overview />} />
             <Route path="students" element={<Students />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="requests" element={<Requests />} />
             <Route path="*" element={<p>other-tab</p>} />
           </Route>
         </Routes>
@@ -110,6 +114,7 @@ describe("overview — real statistics only", () => {
     content: { articles: { PUBLISHED: 3 }, files: { PUBLISHED: 8 }, totalDownloads: 120, pendingReviews: 4 },
     payments: { grossVerified: 9_000_000, refunded: 500_000, netRevenue: 8_500_000, ordersByStatus: { PAID: 30, PENDING: 2 }, paidOrders30d: 9, revenue30d: 2_700_000, needsRefundCount: 1, gatewayEnabled: false },
     video: { licensesByStatus: { ACTIVE: 20 }, configured: false },
+    support: { byStatus: { NEW: 2, READ: 1, ANSWERED: 5 }, newCount: 2, open: 3 },
     series: Array.from({ length: 30 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, "0")}`, students: i % 4, orders: i % 3, revenue: i * 1000 })),
     recentActivity: [{ id: "a1", action: "payment.verified", entityType: "payment", entityId: "abcdef123456", createdAt: "2026-12-29T09:00:00.000Z", user: { id: "u9", name: "مدیر", email: null, role: "ADMIN" } }],
   };
@@ -204,5 +209,44 @@ describe("settings — scoped editing", () => {
     expect(await screen.findByText(/فقط سوپرادمین می‌تواند/)).toBeTruthy();
     expect(screen.queryByText("روشن")).toBeNull();
     expect(adminApi.setSetting).not.toHaveBeenCalledWith("platform.maintenanceMode", expect.anything());
+  });
+});
+
+describe("support requests inbox", () => {
+  const request: ApiSupportRequest = {
+    id: "r1", kind: "CONSULTATION", status: "NEW", name: "نگار موسوی", email: null, phone: "989120000001",
+    subject: "درخواست مشاوره با دکتر آرش کمالی — پایهٔ دوازدهم", body: "برنامهٔ هفتگی می‌خواهم.", reply: null, userId: "s1",
+    details: { counselorId: "c1", counselorName: "دکتر آرش کمالی", fieldId: "exp", grade: "دوازدهم", date: "2027-01-05", time: "17:30", format: "online", quotedPrice: 450_000 },
+    ipAddress: null, userAgent: null, readAt: null, createdAt: "2026-12-29T09:00:00.000Z", updatedAt: "2026-12-29T09:00:00.000Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adminApi.supportRequests.mockResolvedValue({ items: [request], page: 1, limit: 25, total: 1, totalPages: 1, newCount: 1 });
+    adminApi.setSupportStatus.mockResolvedValue({ ...request, status: "ANSWERED", reply: "جلسه تأیید شد." });
+  });
+
+  it("lists requests from the API with the kind and status labels", async () => {
+    mountAs("ADMIN", "/admin/requests");
+    expect(await screen.findByText("درخواست مشاوره با دکتر آرش کمالی — پایهٔ دوازدهم")).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "درخواست مشاوره")).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "جدید")).toBeTruthy();
+    expect(adminApi.supportRequests).toHaveBeenCalledWith({ status: "", kind: "", page: 1, limit: 25 });
+  });
+
+  it("submits the reply with the ANSWERED status", async () => {
+    mountAs("ADMIN", "/admin/requests");
+    fireEvent.click(await screen.findByText("مشاهده و پاسخ"));
+    fireEvent.change(await screen.findByPlaceholderText(/لینک پرداخت ارسال می‌شود/), { target: { value: "جلسه برای سه‌شنبه ساعت ۱۷ تأیید شد." } });
+    fireEvent.click(screen.getByRole("button", { name: "ثبت پاسخ" }));
+    await waitFor(() => expect(adminApi.setSupportStatus).toHaveBeenCalledWith("r1", "ANSWERED", "جلسه برای سه‌شنبه ساعت ۱۷ تأیید شد."));
+    // the dialog closes after a successful save
+    await waitFor(() => expect(screen.queryByRole("button", { name: "ثبت پاسخ" })).toBeNull());
+  });
+
+  it("is hidden from editors", async () => {
+    mountAs("EDITOR", "/admin/requests");
+    await waitFor(() => expect(screen.queryByText("پیام‌ها و درخواست‌ها")).toBeNull());
+    expect(screen.queryByText("صندوق ورودی")).toBeNull();
   });
 });

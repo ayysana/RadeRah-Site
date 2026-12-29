@@ -120,3 +120,21 @@ content is authored through the admin API/panel.
   rejection, ENROLLED access, article CRUD/sanitization/related, RBAC, image
   upload, category management.
 - `src/lib/content.spec.ts` — frontend API client.
+
+## Importing existing articles (Phase 9)
+
+The owner's existing articles do not need to be re-typed into the editor. Put
+one `.html` file per article in a folder and run:
+
+```bash
+cd apps/api
+node dist/scripts/import-articles.js --dir ./content/articles --category "راهنمای مطالعه" \
+  --author-email editor@raderah.ir --publish --dry-run   # preview first, then drop --dry-run
+```
+
+Each file may start with a front-matter comment (`title`, `slug`, `excerpt`,
+`tags`, `category`, `seoTitle`, `seoDescription`, `published`); the rest is the
+body. Bodies pass through the same HTML sanitizer as the admin editor, slugs
+default to the file name, the category is created on first use, and re-running
+skips articles whose slug already exists (`--overwrite` updates them). The
+command never deletes anything.
