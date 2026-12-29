@@ -5,7 +5,7 @@ import { fa } from "../lib/data";
 import { useStore } from "../lib/store";
 import {
   IcBook, IcCard, IcChart, IcFilm, IcHeadset, IcMail, IcMsg, IcOut, IcShield,
-  IcTarget, IcUsers, IcWallet,
+  IcSend, IcTarget, IcUsers, IcWallet,
 } from "../lib/ui";
 import OverviewTab from "./admin/OverviewTab";
 import UsersTab from "./admin/UsersTab";
@@ -21,11 +21,12 @@ import LicensesTab from "./admin/LicensesTab";
 import ReviewsTab from "./admin/ReviewsTab";
 import AuditTab from "./admin/AuditTab";
 import SettingsTab from "./admin/SettingsTab";
+import NotificationsTab from "./admin/NotificationsTab";
 
 type TabId =
   | "overview" | "users" | "staff" | "courses" | "categories" | "instructors"
   | "enrollments" | "articles" | "files" | "content-categories"
-  | "payments" | "licenses" | "reviews" | "audit" | "settings";
+  | "payments" | "licenses" | "reviews" | "notifications" | "audit" | "settings";
 
 interface TabDef {
   id: TabId;
@@ -48,6 +49,7 @@ const TABS: TabDef[] = [
   { id: "payments", label: "سفارش‌ها و پرداخت‌ها", ic: <IcCard className="h-5 w-5" />, min: "ADMIN" },
   { id: "licenses", label: "لایسنس‌های ویدیو", ic: <IcFilm className="h-5 w-5" />, min: "ADMIN" },
   { id: "reviews", label: "نظرات", ic: <IcMsg className="h-5 w-5" />, min: "EDITOR" },
+  { id: "notifications", label: "اعلان‌ها و پیام‌ها", ic: <IcSend className="h-5 w-5" />, min: "ADMIN" },
   { id: "audit", label: "رویدادها", ic: <IcShield className="h-5 w-5" />, min: "ADMIN" },
   { id: "settings", label: "تنظیمات سیستم", ic: <IcTarget className="h-5 w-5" />, min: "ADMIN" },
 ];
@@ -115,6 +117,7 @@ export default function Admin() {
           {activeTab === "payments" && <PaymentsTab />}
           {activeTab === "licenses" && <LicensesTab />}
           {activeTab === "reviews" && <ReviewsTab />}
+          {activeTab === "notifications" && <NotificationsTab />}
           {activeTab === "audit" && <AuditTab />}
           {activeTab === "settings" && <SettingsTab />}
         </div>

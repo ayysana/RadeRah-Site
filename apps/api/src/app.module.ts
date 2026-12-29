@@ -8,6 +8,7 @@ import { AuditModule } from './common/audit/audit.module.js';
 import { ContentModule } from './content/content.module.js';
 import { EnrollmentsModule } from './enrollments/enrollments.module.js';
 import { HealthModule } from './health/health.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
@@ -27,6 +28,7 @@ import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
     ContentModule,
     SpotplayerModule,
     PaymentsModule,
+    NotificationsModule,
     AdminModule,
     HealthModule,
   ],

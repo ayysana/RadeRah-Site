@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { CourseStatus, EnrollmentStatus } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { toPublicField } from '../catalog/catalog.service.js';
@@ -23,6 +24,7 @@ export class EnrollmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -69,6 +71,7 @@ export class EnrollmentsService {
       entityId: enrollment.id,
       metadata: { courseId: course.id },
     });
+    await this.notifications.enrollmentConfirmed(userId, course.title);
     return this.serializeEnrollment(enrollment);
   }
 
@@ -322,6 +325,7 @@ export class EnrollmentsService {
       entityId: enrollment.id,
       metadata: { studentId: dto.userId, courseId: dto.courseId },
     });
+    await this.notifications.enrollmentConfirmed(dto.userId, course.title);
     return this.serializeEnrollment(enrollment);
   }
 

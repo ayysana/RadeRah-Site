@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import { decryptSecret, encryptSecret } from '../common/crypto.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { CourseStatus, EnrollmentStatus, SpotPlayerLicenseStatus } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
@@ -32,6 +33,7 @@ export class SpotplayerService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
     private readonly client: SpotplayerClient,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /* ============================== status ============================== */
@@ -330,6 +332,14 @@ export class SpotplayerService {
       entityId: id,
       metadata: { studentId: license.userId, courseId: license.courseId },
     });
+    const course = await this.prisma.course.findUnique({
+      where: { id: license.courseId },
+      select: { title: true },
+    });
+    await this.notifications.securityAlert(
+      license.userId,
+      `دسترسی ویدیویی شما به دورهٔ «${course?.title ?? 'دوره'}» لغو شد.`,
+    );
     return this.serializeLicense(updated);
   }
 
@@ -341,6 +351,7 @@ export class SpotplayerService {
 
     let status = license.status;
     let errorMessage = license.errorMessage;
+    const wasExpired = license.status === SpotPlayerLicenseStatus.EXPIRED;
 
     if (
       status === SpotPlayerLicenseStatus.ACTIVE &&
@@ -369,6 +380,17 @@ export class SpotplayerService {
       entityId: id,
       metadata: { status },
     });
+    if (status === SpotPlayerLicenseStatus.EXPIRED && !wasExpired) {
+      const course = await this.prisma.course.findUnique({
+        where: { id: license.courseId },
+        select: { title: true },
+      });
+      await this.notifications.licenseExpired({
+        userId: license.userId,
+        courseTitle: course?.title ?? 'دوره',
+        expiresAt: license.expiresAt,
+      });
+    }
     return this.serializeLicense(updated);
   }
 
@@ -549,6 +571,14 @@ export class SpotplayerService {
         entityId: license.id,
         metadata: { courseId: input.courseId },
       });
+      const course = await this.prisma.course.findUnique({
+        where: { id: input.courseId },
+        select: { title: true },
+      });
+      await this.notifications.courseAccessGranted(
+        input.userId,
+        course?.title ?? 'دوره',
+      );
       return license;
     } catch (error) {
       const message = this.safeError(error);

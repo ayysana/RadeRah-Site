@@ -56,6 +56,19 @@ function toBoolean(value: unknown): unknown {
 export enum OtpDelivery {
   None = 'none',
   Console = 'console',
+  Sms = 'sms',
+}
+
+export enum SmsProviderName {
+  None = 'none',
+  Kavenegar = 'kavenegar',
+  Console = 'console',
+}
+
+export enum EmailProviderName {
+  None = 'none',
+  Smtp = 'smtp',
+  Console = 'console',
 }
 
 export enum StorageDriver {
@@ -392,6 +405,104 @@ export class EnvironmentVariables {
   @Transform(({ value }) => toBoolean(value))
   @IsOptional()
   PAYMENT_SANDBOX: boolean = false;
+
+  /* -------------------------- Notifications (Phase 7) -------------------------- */
+
+  /**
+   * SMS gateway driver used for notifications (and for OTP delivery when
+   * OTP_DELIVERY=sms). `kavenegar` is a real Iranian SMS provider; `console`
+   * is for local development only and is rejected in production.
+   */
+  @IsEnum(SmsProviderName)
+  @IsOptional()
+  SMS_PROVIDER: SmsProviderName = SmsProviderName.None;
+
+  /** Kavenegar API key — server-side only, never exposed to the browser. */
+  @IsString()
+  @IsOptional()
+  KAVENEGAR_API_KEY?: string;
+
+  /** Kavenegar sender line (e.g. `10004346`). */
+  @IsString()
+  @IsOptional()
+  KAVENEGAR_SENDER?: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  KAVENEGAR_API_BASE: string = 'https://api.kavenegar.com';
+
+  /** Optional Kavenegar `tag` parameter attached to every SMS. */
+  @IsString()
+  @IsOptional()
+  SMS_DEFAULT_TAG?: string;
+
+  /** Per-request timeout for the SMS gateway, in milliseconds. */
+  @IsInt()
+  @Min(1000)
+  @Max(60000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SMS_TIMEOUT_MS: number = 10000;
+
+  /**
+   * Email transport for notifications. `smtp` works with any SMTP provider;
+   * `console` is for local development only and is rejected in production.
+   */
+  @IsEnum(EmailProviderName)
+  @IsOptional()
+  EMAIL_PROVIDER: EmailProviderName = EmailProviderName.None;
+
+  @IsString()
+  @IsOptional()
+  SMTP_HOST?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SMTP_PORT: number = 587;
+
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  SMTP_SECURE: boolean = false;
+
+  @IsString()
+  @IsOptional()
+  SMTP_USER?: string;
+
+  @IsString()
+  @IsOptional()
+  SMTP_PASS?: string;
+
+  /** From address for outbound email (e.g. `رَدِ راه <no-reply@raderah.ir>`). */
+  @IsString()
+  @IsOptional()
+  EMAIL_FROM?: string;
+
+  /** Maximum delivery attempts per notification (including the first try). */
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  NOTIFICATION_MAX_ATTEMPTS: number = 3;
+
+  /** Base delay before an automatic retry, in milliseconds (exponential). */
+  @IsInt()
+  @Min(0)
+  @Max(3600000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  NOTIFICATION_RETRY_DELAY_MS: number = 30000;
+
+  /**
+   * Whether failed notifications are retried automatically in the
+   * background. Disabled in tests so delivery state stays deterministic.
+   */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  NOTIFICATION_AUTO_RETRY: boolean = true;
 }
 
 /**
@@ -569,6 +680,90 @@ export function validateEnvironment(
       'Environment variable validation failed:\n' +
         '  - PAYMENT_SANDBOX must not be enabled in production.',
     );
+  }
+
+  // Notifications: console providers are a development convenience only, and
+  // a provider must be fully configured before it can be selected.
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.SMS_PROVIDER === SmsProviderName.Console
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - SMS_PROVIDER="console" is not allowed in production. ' +
+        'Configure a real SMS gateway (e.g. kavenegar) or keep "none".',
+    );
+  }
+  if (validated.SMS_PROVIDER === SmsProviderName.Kavenegar) {
+    const missing = [
+      !validated.KAVENEGAR_API_KEY?.trim() ? 'KAVENEGAR_API_KEY' : null,
+      !validated.KAVENEGAR_SENDER?.trim() ? 'KAVENEGAR_SENDER' : null,
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          `  - SMS_PROVIDER="kavenegar" requires ${missing.join(', ')}.`,
+      );
+    }
+    if (
+      validated.NODE_ENV === NodeEnvironment.Production &&
+      (validated.KAVENEGAR_API_KEY ?? '').startsWith('change-me-')
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - KAVENEGAR_API_KEY must be a real API key in production.',
+      );
+    }
+  }
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.EMAIL_PROVIDER === EmailProviderName.Console
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - EMAIL_PROVIDER="console" is not allowed in production. ' +
+        'Configure SMTP or keep "none".',
+    );
+  }
+  if (validated.EMAIL_PROVIDER === EmailProviderName.Smtp) {
+    const missing = [
+      !validated.SMTP_HOST?.trim() ? 'SMTP_HOST' : null,
+      !validated.EMAIL_FROM?.trim() ? 'EMAIL_FROM' : null,
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          `  - EMAIL_PROVIDER="smtp" requires ${missing.join(', ')}.`,
+      );
+    }
+    if (Boolean(validated.SMTP_USER) !== Boolean(validated.SMTP_PASS)) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - SMTP_USER and SMTP_PASS must be set together (or both omitted).',
+      );
+    }
+    if (
+      validated.NODE_ENV === NodeEnvironment.Production &&
+      (validated.SMTP_PASS ?? '').startsWith('change-me-')
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - SMTP_PASS must be a real credential in production.',
+      );
+    }
+  }
+  // OTP delivery through SMS requires an SMS provider to actually be chosen.
+  if (validated.OTP_DELIVERY === OtpDelivery.Sms) {
+    if (
+      validated.SMS_PROVIDER !== SmsProviderName.Kavenegar &&
+      validated.SMS_PROVIDER !== SmsProviderName.Console
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - OTP_DELIVERY="sms" requires SMS_PROVIDER to be configured ' +
+          '(kavenegar in production, console in local development).',
+      );
+    }
   }
   return validated;
 }

@@ -75,6 +75,8 @@ describe('Server smoke (real process, real HTTP)', () => {
         PAYMENT_ENABLED: 'false',
         PAYMENT_GATEWAY: 'none',
         SPOTPLAYER_ENABLED: 'false',
+        SMS_PROVIDER: 'none',
+        EMAIL_PROVIDER: 'none',
         TMPDIR: mkdtempSync(join(tmpdir(), 'raderah-smoke-')),
       },
       stdio: ['ignore', 'pipe', 'pipe'],

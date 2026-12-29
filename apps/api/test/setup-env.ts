@@ -19,3 +19,9 @@ process.env.PORT = '4000';
 // disabled path override PAYMENT_GATEWAY_CLIENT with DisabledGateway.
 process.env.PAYMENT_ENABLED = 'true';
 process.env.PAYMENT_GATEWAY = 'mock';
+// Notification providers default to "none" in tests; suites that assert
+// delivery override SMS_PROVIDER_CLIENT / EMAIL_PROVIDER_CLIENT with fakes.
+// Background auto-retry is disabled so delivery state stays deterministic.
+process.env.SMS_PROVIDER = 'none';
+process.env.EMAIL_PROVIDER = 'none';
+process.env.NOTIFICATION_AUTO_RETRY = 'false';

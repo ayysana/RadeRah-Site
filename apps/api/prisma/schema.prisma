@@ -7,8 +7,9 @@
 // Phase 4: educational files (S3-compatible storage) and articles.
 // Phase 5: orders, payments, refunds and invoices.
 // Phase 6: administration (system settings).
+// Phase 7: notification templates and SMS/email delivery log.
 //
-// Later phases add notifications.
+// Later phases harden security and infrastructure.
 
 generator client {
   provider = "prisma-client"
@@ -154,6 +155,9 @@ model User {
 
   // --- Phase 6: administration ---
   settingsUpdated   SystemSetting[] @relation("SettingUpdater")
+
+  // --- Phase 7: notifications ---
+  notifications     Notification[]
 
   @@index([role])
   @@map("users")
@@ -626,4 +630,67 @@ model SystemSetting {
   updatedAt   DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+// ========================= Phase 7: notifications =========================
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+  RETRYING
+}
+
+// Editable Persian message templates. `body` (and `subject` for email) use
+// `{{placeholder}}` tokens rendered from per-event variables. Defaults are
+// seeded idempotently at boot; administrators can override them without
+// touching code, and edits are never overwritten on restart.
+model NotificationTemplate {
+  id          String              @id @default(cuid())
+  key         String              @unique
+  channel     NotificationChannel
+  subject     String?
+  body        String
+  description String?
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([channel, isActive])
+  @@map("notification_templates")
+}
+
+// One delivery attempt record per outbound SMS/email. The rendered body is
+// stored for audit/resend; OTP codes never pass through this table (they are
+// delivered directly by the OTP sender and never persisted in plaintext).
+model Notification {
+  id                String              @id @default(cuid())
+  userId            String?
+  user              User?               @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  channel           NotificationChannel
+  templateKey       String
+  recipient         String
+  subject           String?
+  body              String
+  payload           Json?
+  status            NotificationStatus  @default(QUEUED)
+  attempts          Int                 @default(0)
+  maxAttempts       Int                 @default(3)
+  lastError         String?
+  providerMessageId String?
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@index([userId])
+  @@index([status, createdAt])
+  @@index([templateKey])
+  @@index([createdAt])
+  @@map("notifications")
 }

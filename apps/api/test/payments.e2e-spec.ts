@@ -20,6 +20,7 @@ import {
 
 async function wipe(prisma: PrismaService) {
   await prisma.otpRequest.deleteMany({});
+  await prisma.notification.deleteMany({});
   await prisma.refund.deleteMany({});
   await prisma.invoice.deleteMany({});
   await prisma.payment.deleteMany({});

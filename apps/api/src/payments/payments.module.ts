@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthModule } from '../auth/auth.module.js';
 import { AuditModule } from '../common/audit/audit.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SpotplayerModule } from '../spotplayer/spotplayer.module.js';
 import { paymentGatewayFactory } from './gateways/gateway.factory.js';
 import { PAYMENT_GATEWAY_CLIENT } from './gateways/payment-gateway.js';
@@ -14,7 +15,7 @@ import {
 import { PaymentsService } from './payments.service.js';
 
 @Module({
-  imports: [AuditModule, AuthModule, SpotplayerModule],
+  imports: [AuditModule, AuthModule, SpotplayerModule, NotificationsModule],
   controllers: [
     PaymentsController,
     OrdersController,

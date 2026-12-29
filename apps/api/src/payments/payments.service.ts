@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   CourseStatus,
   EnrollmentStatus,
@@ -97,6 +98,7 @@ export class PaymentsService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
     private readonly audit: AuditService,
     private readonly spotplayer: SpotplayerService,
+    private readonly notifications: NotificationsService,
     @Inject(PAYMENT_GATEWAY_CLIENT)
     private readonly gateway: PaymentGateway,
   ) {}
@@ -251,6 +253,7 @@ export class PaymentsService {
     if (total === 0) {
       for (const course of courses) {
         await this.safeEnsureLicense(userId, course.id);
+        await this.notifications.enrollmentConfirmed(userId, course.title);
       }
     }
 
@@ -656,6 +659,20 @@ export class PaymentsService {
           await this.safeEnsureLicense(payment.order.userId, item.courseId);
         }
       }
+      await this.notifications.paymentSucceeded({
+        userId: payment.order.userId,
+        amount: payment.amount,
+        orderNumber,
+        refId: result.refId ?? null,
+      });
+      for (const item of payment.order.items) {
+        if (item.courseId) {
+          await this.notifications.enrollmentConfirmed(
+            payment.order.userId,
+            item.title,
+          );
+        }
+      }
       await this.audit.record('payment.verified', {
         userId: payment.order.userId,
         entityType: 'payment',
@@ -1037,6 +1054,13 @@ export class PaymentsService {
       entityId: payment.id,
       metadata: { orderId: payment.orderId, code },
     });
+    const order = await this.prisma.order.findUnique({
+      where: { id: payment.orderId },
+      select: { orderNumber: true },
+    });
+    if (order) {
+      await this.notifications.paymentFailed(userId, order.orderNumber);
+    }
   }
 
   private async safeEnsureLicense(userId: string, courseId: string): Promise<void> {

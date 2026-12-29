@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   encryptSecret,
   generateRecoveryCode,
@@ -84,6 +85,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /* ============================== overview ============================== */
@@ -468,6 +470,7 @@ export class AdminService {
       entityId: user.id,
       metadata: { role: dto.role },
     });
+    await this.notifications.welcomeStaff(user.id, email);
 
     // Credentials are returned exactly once — they are never stored in
     // plaintext and cannot be retrieved again.

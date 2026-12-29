@@ -456,6 +456,108 @@ describe('Payment configuration', () => {
       }),
     ).toThrow(/credentials/);
   });
+
+  it('defaults notification providers to none', () => {
+    const result = validateEnvironment({ APP_SECRET, DATABASE_URL: DB });
+    expect(result.SMS_PROVIDER).toBe('none');
+    expect(result.EMAIL_PROVIDER).toBe('none');
+    expect(result.NOTIFICATION_MAX_ATTEMPTS).toBe(3);
+    expect(result.NOTIFICATION_AUTO_RETRY).toBe(true);
+  });
+
+  it('rejects console notification providers in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SMS_PROVIDER: 'console',
+      }),
+    ).toThrow(/SMS_PROVIDER="console"/);
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        EMAIL_PROVIDER: 'console',
+      }),
+    ).toThrow(/EMAIL_PROVIDER="console"/);
+  });
+
+  it('requires Kavenegar credentials when SMS_PROVIDER=kavenegar', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SMS_PROVIDER: 'kavenegar',
+      }),
+    ).toThrow(/KAVENEGAR_API_KEY/);
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        SMS_PROVIDER: 'kavenegar',
+        KAVENEGAR_API_KEY: 'change-me-key',
+        KAVENEGAR_SENDER: '10004346',
+      }),
+    ).toThrow(/KAVENEGAR_API_KEY/);
+    const ok = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      SMS_PROVIDER: 'kavenegar',
+      KAVENEGAR_API_KEY: 'real-key',
+      KAVENEGAR_SENDER: '10004346',
+    });
+    expect(ok.SMS_PROVIDER).toBe('kavenegar');
+  });
+
+  it('requires SMTP host/from and paired credentials when EMAIL_PROVIDER=smtp', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        EMAIL_PROVIDER: 'smtp',
+      }),
+    ).toThrow(/SMTP_HOST/);
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        EMAIL_PROVIDER: 'smtp',
+        SMTP_HOST: 'smtp.example.com',
+        EMAIL_FROM: 'no-reply@raderah.ir',
+        SMTP_USER: 'user',
+      }),
+    ).toThrow(/SMTP_USER and SMTP_PASS/);
+    const ok = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      EMAIL_PROVIDER: 'smtp',
+      SMTP_HOST: 'smtp.example.com',
+      EMAIL_FROM: 'no-reply@raderah.ir',
+    });
+    expect(ok.EMAIL_PROVIDER).toBe('smtp');
+  });
+
+  it('requires an SMS provider when OTP_DELIVERY=sms', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        OTP_DELIVERY: 'sms',
+      }),
+    ).toThrow(/OTP_DELIVERY="sms"/);
+    const ok = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      OTP_DELIVERY: 'sms',
+      SMS_PROVIDER: 'kavenegar',
+      KAVENEGAR_API_KEY: 'real-key',
+      KAVENEGAR_SENDER: '10004346',
+    });
+    expect(ok.OTP_DELIVERY).toBe('sms');
+  });
 });
 
 describe('parseCorsOrigins', () => {

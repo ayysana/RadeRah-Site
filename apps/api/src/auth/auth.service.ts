@@ -23,6 +23,7 @@ import {
 import { normalizeIranianMobile } from '../common/phone.js';
 import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { OtpService } from './otp.service.js';
 import { CSRF_COOKIE, SESSION_COOKIE, SessionService } from './session.service.js';
 import type { AuthenticatedRequest } from '../common/security/roles.guard.js';
@@ -82,6 +83,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private get appSecret(): string {
@@ -135,6 +137,12 @@ export class AuthService {
       where: { id: userId },
       data,
     });
+    if (data.email !== undefined && data.email !== user.email) {
+      await this.notifications.securityAlert(
+        userId,
+        'ایمیل حساب شما تغییر کرد.',
+      );
+    }
     return toProfile(updated);
   }
 

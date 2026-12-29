@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { AuditModule } from '../common/audit/audit.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SpotplayerClient } from './spotplayer.client.js';
 import {
   SpotplayerAdminController,
@@ -10,7 +11,7 @@ import {
 import { SpotplayerService } from './spotplayer.service.js';
 
 @Module({
-  imports: [AuditModule, AuthModule],
+  imports: [AuditModule, AuthModule, NotificationsModule],
   controllers: [
     SpotplayerController,
     SpotplayerPlayerController,
