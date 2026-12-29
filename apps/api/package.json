@@ -21,6 +21,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "node --env-file-if-exists=.env dist/scripts/seed.js",
+    "check:integrations": "node --env-file-if-exists=.env dist/scripts/integration-check.js",
     "db:local-accounts": "node --env-file-if-exists=.env dist/scripts/create-local-accounts.js",
     "db:studio": "prisma studio",
     "db:validate": "prisma validate"

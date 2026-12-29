@@ -395,10 +395,23 @@ export class EnvironmentVariables {
   @IsOptional()
   ZARINPAL_MERCHANT_ID?: string;
 
+  /**
+   * Phase 16: override the Zarinpal REST origin (contract tests point it at a
+   * local fake provider; staging can point it at the sandbox too).
+   */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PAYMENT_ZARINPAL_BASE_URL?: string;
+
   /** IDPay API key. Required when gateway=idpay. */
   @IsString()
   @IsOptional()
   IDPAY_API_KEY?: string;
+
+  /** Phase 16: override the IDPay REST origin (tests / private installs). */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PAYMENT_IDPAY_BASE_URL?: string;
 
   /**
    * Public origin of the API, used to build the gateway callback URL

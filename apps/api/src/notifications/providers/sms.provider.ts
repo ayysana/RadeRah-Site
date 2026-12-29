@@ -60,6 +60,12 @@ class ConsoleSmsProvider implements SmsProvider {
  */
 @Injectable()
 class KavenegarSmsProvider implements SmsProvider {
+  /** Overridable origin (contract tests / private relays). */
+  private baseUrl(): string {
+    const base = (process.env.KAVENEGAR_BASE_URL ?? 'https://api.kavenegar.com').replace(/\/+$/, '');
+    return `${base}/v1/${encodeURIComponent(this.apiKey)}/sms/send.json`;
+  }
+
   readonly name = 'kavenegar';
 
   constructor(
@@ -78,7 +84,7 @@ class KavenegarSmsProvider implements SmsProvider {
     let response: Response;
     try {
       response = await fetch(
-        `https://api.kavenegar.com/v1/${encodeURIComponent(this.apiKey)}/sms/send.json`,
+        this.baseUrl(),
         {
           method: 'POST',
           headers: {

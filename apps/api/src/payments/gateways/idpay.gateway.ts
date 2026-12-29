@@ -38,7 +38,8 @@ export class IdpayGateway implements PaymentGateway {
   constructor(private readonly config: ConfigService<EnvironmentVariables, true>) {}
 
   private baseUrl(): string {
-    return 'https://api.idpay.ir/v1.1';
+    const override = this.config.get('PAYMENT_IDPAY_BASE_URL', { infer: true });
+    return override ? override.replace(/\/+$/, '') : 'https://api.idpay.ir/v1.1';
   }
 
   private headers(): Record<string, string> {

@@ -35,6 +35,8 @@ export class ZarinpalGateway implements PaymentGateway {
   constructor(private readonly config: ConfigService<EnvironmentVariables, true>) {}
 
   private baseUrl(): string {
+    const override = this.config.get('PAYMENT_ZARINPAL_BASE_URL', { infer: true });
+    if (override) return override.replace(/\/+$/, '');
     const sandbox = this.config.get('PAYMENT_SANDBOX', { infer: true });
     return sandbox
       ? 'https://sandbox.zarinpal.com'
