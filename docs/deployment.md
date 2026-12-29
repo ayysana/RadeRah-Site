@@ -258,6 +258,28 @@ Then in a browser: student login with a real SMS code, open the catalog, staff
 login with TOTP, send the admin SMS test, download a file as an enrolled
 student, submit the contact form and find it under **پیام‌ها و درخواست‌ها**.
 
+## 7b. Staging rehearsal before touching the server (Phase 18)
+
+The full browser QA (`pnpm test:browser`, docs/browser-testing.md) runs
+against the dev-shaped stack (console OTP, mock gateway). Before a real
+deployment, also run the **staging rehearsal** — the production build
+artifacts under the production environment rules:
+
+```bash
+pnpm test:staging
+```
+
+`e2e/staging.config.ts` boots the *built* API with `NODE_ENV=production`
+(the environment validator refuses console OTP/SMS/e-mail, local storage and
+sandbox payments there, exactly like the server) and serves the *built* web
+bundle through `e2e/staging-server.mjs` — a mirror of `deploy/nginx.conf`
+(same-origin `/api` proxy, immutable `/assets`, SPA fallback) for machines
+without Docker. The spec asserts: health through the proxy, payments
+disabled, home/konkur/seminars/CMS/404 rendered from the bundle, and the
+SEO endpoints answering through the deployment entry point. Student logins
+are deliberately not exercised here — production cannot deliver OTP codes
+without the real SMS gateway; that path belongs to `test:browser` and §7.
+
 ## 8. Backups and restore
 
 - The `backup` sidecar takes a compressed `pg_dump` every day at
@@ -306,6 +328,32 @@ version is unambiguous.
 
 ## 10. Operations
 
+### 10a. Monitoring (Phase 18)
+
+`deploy/monitor.sh` is the **off-box** watchdog — run it from cron on a
+machine that is not the server itself (the probe that dies with the server
+alerts nobody):
+
+```bash
+# /etc/cron.d/raderah-monitor  (on the monitoring host)
+*/5 * * * *  MONITOR_URL=https://raderah.ir \
+             MONITOR_BACKUP_DIR=/srv/raderah-backups \
+             MONITOR_ALERT_WEBHOOK='https://hooks.example/...' \
+             /opt/raderah/deploy/monitor.sh >>/var/log/raderah-monitor.log 2>&1
+```
+
+It checks the web container (`/healthz`), the API+database
+(`/api/v1/health/ready`) and the public page; warns when the TLS certificate
+has less than 14 days left; and — when `MONITOR_BACKUP_DIR` points at the
+(rsynced) backups — alarms when the newest `*.dump` is older than 26 hours or
+the disk is nearly full. Failures POST a JSON alert to
+`MONITOR_ALERT_WEBHOOK` (Slack/Telegram bridges) and exit non-zero so cron
+can mail the output; a `MONITOR_UPTIME_PING` URL is pinged on every success
+as a dead-man's switch for healthchecks.io / Uptime-Kuma.
+
+Backups must be pulled off-server anyway (§8) — point the same rsync job at
+the monitoring host's disk so the freshness probe sees them there.
+
 | Task | How |
 |------|-----|
 | Logs | `docker compose logs -f api` — JSON lines with request ids; secrets, OTPs, tokens and cookies are redacted |
@@ -331,29 +379,31 @@ version is unambiguous.
 - [ ] DNS records point to the server; TLS certificate valid for both hostnames; HSTS enabled.
 - [ ] Both env files filled with generated secrets, mode `600`, stored in the password manager together with `APP_SECRET`.
 - [ ] `docker compose ps` shows four healthy services; §7 smoke checks pass.
+- [ ] **Staging rehearsal green** (`pnpm test:staging`, §7b) on the exact commit that is deployed.
 - [ ] First super-administrator created; password, TOTP secret and recovery codes stored; `adminLogin` tested from a second device.
 - [ ] SMS provider verified with a real phone (admin **ارسال آزمایشی**); e-mail verified by submitting the contact form and receiving it at `site.supportEmail`.
 - [ ] Object storage bucket private; a test upload downloads correctly through a signed link.
-- [ ] All Phase 1 seminar entries reviewed/replaced with the real schedule (they are static content in `src/lib/data.ts`); counseling prices and names in the same file reviewed.
-- [ ] Existing articles imported (`import-articles.js`) and proof-read in the admin editor.
-- [ ] Payments **still disabled** (`PAYMENT_ENABLED=false`); the site explains that online payment is coming soon. Enable only after eNAMAD + gateway credentials exist.
+- [ ] Real schedule and fees reviewed in the admin panel: **مشاوره‌ها** (consultants, their rolling slot schedule, prices) and **سمینارها** — these are live database content since Phase 12, not code.
+- [ ] Existing articles imported (`import-articles.js`) and proof-read in the admin editor; CMS pages (about/rules/…) reviewed under **محتوای سایت**.
+- [ ] Payments **still disabled** (`PAYMENT_ENABLED=false`); the site explains that online payment is coming soon. Enable only after eNAMAD + gateway credentials exist, then run one full sandbox purchase + one cancellation (docs/integration-testing.md).
 - [ ] Legal pages present and linked from the footer: privacy policy, terms, refund policy, eNAMAD seal (once issued).
 - [ ] Backups verified by a restore drill (§8) and copied off-server.
+- [ ] `deploy/monitor.sh` deployed off-box with cron + alert webhook (§10a); one deliberate failure (stopped API) has reached the alert channel.
 - [ ] Server firewall: only 80/443/SSH; SSH key-based only.
-- [ ] `pnpm audit` clean; CI green on the exact commit that was deployed.
+- [ ] `pnpm audit` clean; CI green (web + api + browser jobs) on the exact commit that was deployed.
 
 ## 13. Known limitations
 
 - Docker images, compose and nginx were **not executed during development**
-  (no Docker daemon); treat the first `docker compose build` as a real test
-  and report anything that differs from this guide.
+  (no Docker daemon). The staging rehearsal (§7b) mirrors the nginx behavior
+  with a small static server, so the *bundle and API* are tested, but the
+  first real `docker compose build` on the server remains the final check.
 - The Content-Security-Policy exception for the SpotPlayer player
   (`app.spotplayer.ir`) is based on the official documentation and unverified
   against the live player (no credentials).
-- Local development used PostgreSQL 19 (embedded binaries); CI and production
-  use PostgreSQL 18. The migrations use only features available in both.
-- The end-to-end suites drive the HTTP API, not a real browser; the React
-  pages are covered by component tests in jsdom.
-- Seminars, counsellors and their fees are static marketing content from
-  Phase 1; requests related to them are tracked in the database, but the
-  schedule itself is edited in code until a seminar module is added.
+- Local development used embedded PostgreSQL 18; CI and production use
+  PostgreSQL 18. The migrations use only features available in both.
+- Real-browser QA (Phase 17) covers the public site, student journeys and the
+  admin panel on desktop Chrome and a phone-sized viewport, against the mock
+  gateway. The real bank gateway flow was verified at the HTTP level
+  (docs/integration-testing.md); do one real sandbox purchase before launch.

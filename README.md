@@ -102,6 +102,8 @@ All commands run from the repository root:
 | `pnpm typecheck` | TypeScript checks (website) |
 | `pnpm test` | Website unit tests (vitest) |
 | `pnpm test:e2e` | API e2e tests against a real PostgreSQL (auth, sessions, server smoke) |
+| `pnpm test:browser` | Desktop + mobile browser journeys over the real stack (`docs/browser-testing.md`) |
+| `pnpm test:staging` | Production-shape staging rehearsal: built bundle + built API + production env rules |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the local PostgreSQL container |
 | `pnpm db:generate` | Regenerate the Prisma client after schema changes |
 | `pnpm db:migrate` | Create/apply a development migration |
@@ -204,6 +206,9 @@ their sessions) when re-run with the same email.
 | `docs/payments.md` | orders, invoices, gateways and the eNAMAD/activation path |
 | `docs/spotplayer.md` | SpotPlayer integration and required configuration |
 | `docs/support-requests.md` | contact form, seminar interest, counselling bookings, admin inbox |
+| `docs/integration-testing.md` | two-layer integration testing: automated provider contract suites + live pre-launch smoke checks |
+| `docs/browser-testing.md` | Phase 17 browser journeys (desktop + mobile) over the real stack |
+| `docs/completion-audit.md` | Phase 11 completion audit: every page/button/form vs `main`, findings and fixes |
 
 ## Continuous integration
 
@@ -212,8 +217,14 @@ their sessions) when re-run with the same email.
 - **web**: install → typecheck → unit tests → production build
 - **api**: install → Prisma generate → migrations and schema drift check →
   lint → typecheck → unit tests → build → e2e against PostgreSQL 18
+- **browser**: full desktop + mobile Playwright journeys over the real stack
+  (built API + Vite dev server + seeded database; login codes are read from
+  the API log — see `docs/browser-testing.md`)
 - **audit**: `pnpm audit` over all dependencies (dev included), failing on
   moderate, high, or critical findings
+
+`pnpm test:browser` and `pnpm test:staging` run the same journeys (and the
+production-shape staging rehearsal) locally.
 
 ## Project conventions
 
