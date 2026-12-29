@@ -11,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AdminSettingsService } from '../admin/admin-settings.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import {
@@ -97,9 +98,16 @@ export class PaymentsService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
     private readonly audit: AuditService,
     private readonly spotplayer: SpotplayerService,
+    private readonly settings: AdminSettingsService,
     @Inject(PAYMENT_GATEWAY_CLIENT)
     private readonly gateway: PaymentGateway,
   ) {}
+
+  /** Default enrollment validity from system settings (null = no expiry). */
+  private async defaultExpiry(): Promise<Date | null> {
+    const days = await this.settings.get<number>('enrollment.defaultExpiryDays');
+    return days > 0 ? new Date(Date.now() + days * 86_400_000) : null;
+  }
 
   /* ============================== status ============================== */
 
@@ -182,6 +190,7 @@ export class PaymentsService {
       quantity: 1,
     }));
 
+    const defaultExpiry = await this.defaultExpiry();
     const createdId = await this.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
@@ -218,6 +227,7 @@ export class PaymentsService {
               courseId: course.id,
               status: EnrollmentStatus.ACTIVE,
               source: 'PURCHASE',
+              expiresAt: defaultExpiry,
             },
             update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
           });
@@ -576,6 +586,7 @@ export class PaymentsService {
       select: { firstName: true, lastName: true, phone: true, email: true },
     });
 
+    const defaultExpiry = await this.defaultExpiry();
     const outcome = await this.prisma.$transaction(async (tx) => {
       // Atomic compare-and-set: the UPDATE takes the row lock, so a second
       // concurrent callback for the same payment blocks and then matches
@@ -648,6 +659,7 @@ export class PaymentsService {
             courseId: item.courseId,
             status: EnrollmentStatus.ACTIVE,
             source: 'PURCHASE',
+            expiresAt: defaultExpiry,
           },
           update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
         });

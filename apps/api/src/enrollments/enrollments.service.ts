@@ -16,6 +16,7 @@ import {
 import type { Prisma } from '../generated/prisma/client.js';
 import { toPublicField } from '../catalog/catalog.service.js';
 import { SpotplayerService } from '../spotplayer/spotplayer.service.js';
+import { AdminSettingsService } from '../admin/admin-settings.service.js';
 import type {
   AdminCreateEnrollmentDto,
   AdminUpdateEnrollmentDto,
@@ -29,7 +30,14 @@ export class EnrollmentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly spotplayer: SpotplayerService,
+    private readonly settings: AdminSettingsService,
   ) {}
+
+  /** Default enrollment validity from system settings (null = no expiry). */
+  private async defaultExpiry(): Promise<Date | null> {
+    const days = await this.settings.get<number>('enrollment.defaultExpiryDays');
+    return days > 0 ? new Date(Date.now() + days * 86_400_000) : null;
+  }
 
   /**
    * Self-enrollment for free courses. Paid courses require an order and a
@@ -50,6 +58,11 @@ export class EnrollmentsService {
         'این دوره پرداختی است؛ برای ثبت‌نام باید سفارش ایجاد و پرداخت را تکمیل کنی.',
       );
     }
+    if (!(await this.settings.get<boolean>('enrollment.allowFreeSelfEnrollment'))) {
+      throw new ForbiddenException(
+        'ثبت‌نام خودکار در دوره‌های رایگان فعلاً غیرفعال است؛ با پشتیبانی تماس بگیر.',
+      );
+    }
     const existing = await this.prisma.enrollment.findUnique({
       where: { userId_courseId: { userId, courseId: course.id } },
     });
@@ -67,6 +80,7 @@ export class EnrollmentsService {
             courseId: course.id,
             status: EnrollmentStatus.ACTIVE,
             source: 'FREE',
+            expiresAt: await this.defaultExpiry(),
           },
         });
     await this.audit.record('enrollment.created_free', {
@@ -319,7 +333,7 @@ export class EnrollmentsService {
         courseId: dto.courseId,
         status: dto.status ?? EnrollmentStatus.ACTIVE,
         source: dto.source ?? 'ADMIN',
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : await this.defaultExpiry(),
       },
     });
     await this.audit.record('enrollment.admin_created', {
