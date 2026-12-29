@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  api, ApiError, SESSION_EXPIRED_EVENT, type PublicUser,
+  api, ApiError, SESSION_EXPIRED_EVENT, type ApiRole, type PublicUser,
 } from "./api";
 import {
   COURSES, SEMINARS, courseTotalVideos, jDate, money, num, uid,
@@ -148,6 +148,8 @@ export interface Toast { id: string; msg: string; kind: "ok" | "err" | "info" }
 interface Ctx {
   state: State;
   user: User | null;
+  /** نقش واقعی کاربر در API (برای کنترل دسترسی در پنل مدیریت). */
+  apiRole: ApiRole | null;
   authStatus: AuthStatus;
   toasts: Toast[];
   toast: (msg: string, kind?: Toast["kind"]) => void;
@@ -161,7 +163,7 @@ interface Ctx {
   logout: () => Promise<void>;
 
   /* داده‌های نمایشی محلی (تا فازهای بعدی) */
-  setProfile: (name: string, email: string) => void;
+  setProfile: (name: string, email: string) => Promise<void>;
   addFunds: (amount: number) => void;
   enroll: (courseId: string) => boolean;
   registerSeminar: (id: string) => boolean;
@@ -290,7 +292,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const value: Ctx = {
-    state, user, authStatus, toasts, toast,
+    state, user, apiRole: apiUser?.role ?? null, authStatus, toasts, toast,
 
     refreshMe: async () => {
       try {
@@ -346,9 +348,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch { /* نشست از قبل باطل است — مشکلی نیست */ }
     },
 
-    setProfile: (name, email) => {
-      if (user) patchUser(user.id, (u) => ({ ...u, name, email }));
-      toast("پروفایل به‌روزرسانی شد.");
+    setProfile: async (name, email) => {
+      try {
+        const { user: au } = await api.updateProfile({ name, email });
+        setApiUser(au);
+        if (user) patchUser(user.id, (u) => ({ ...u, name: au.name ?? name, email: au.email ?? email }));
+        toast("پروفایل به‌روزرسانی شد.");
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "به‌روزرسانی پروفایل ناموفق بود.", "err");
+        throw e;
+      }
     },
 
     addFunds: (amount) => {

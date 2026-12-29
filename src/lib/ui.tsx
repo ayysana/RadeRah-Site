@@ -64,6 +64,7 @@ export const IcTrend = (p: IP) => <S {...p}><path d="M3.5 17.5l5.5-5.5 3.5 3.5 7
 export const IcEye = (p: IP) => <S {...p}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></S>;
 export const IcCard = (p: IP) => <S {...p}><rect x="2.5" y="5.5" width="19" height="13" rx="2.5" /><path d="M2.5 10h19M6.5 14.5h4" /></S>;
 export const IcMsg = (p: IP) => <S {...p}><path d="M21 11.5a8.5 8.5 0 01-12.4 7.6L3 20.5l1.4-5.6A8.5 8.5 0 1121 11.5z" /></S>;
+export const IcCopy = (p: IP) => <S {...p}><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15V6.5A2.5 2.5 0 017.5 4H15" /></S>;
 
 /* ================= رنگ رشته‌ها ================= */
 export const FIELD_STYLE: Record<FieldId, { chip: string; text: string; solid: string }> = {

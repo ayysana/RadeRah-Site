@@ -1,10 +1,17 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnvironment } from './config/env.validation.js';
+import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
 import { AuditModule } from './common/audit/audit.module.js';
+import { ContentModule } from './content/content.module.js';
+import { EnrollmentsModule } from './enrollments/enrollments.module.js';
 import { HealthModule } from './health/health.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
 
 @Module({
   imports: [
@@ -16,6 +23,13 @@ import { PrismaModule } from './prisma/prisma.module.js';
     PrismaModule,
     AuditModule,
     AuthModule,
+    CatalogModule,
+    EnrollmentsModule,
+    ContentModule,
+    SpotplayerModule,
+    PaymentsModule,
+    NotificationsModule,
+    AdminModule,
     HealthModule,
   ],
 })

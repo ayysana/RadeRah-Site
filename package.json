@@ -23,6 +23,7 @@
     "db:generate": "pnpm --filter @raderah/api db:generate",
     "db:migrate": "pnpm --filter @raderah/api db:migrate",
     "db:deploy": "pnpm --filter @raderah/api db:deploy",
+    "db:seed": "pnpm --filter @raderah/api db:seed",
     "db:studio": "pnpm --filter @raderah/api db:studio"
   },
   "dependencies": {

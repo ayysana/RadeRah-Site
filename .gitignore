@@ -8,12 +8,17 @@ build/
 .env
 .env.*
 !.env.example
+!.env.production.example
+!apps/api/.env.production.example
 
 # Prisma generated client (regenerate with: pnpm db:generate)
 apps/api/src/generated/
 
 # Test coverage
 coverage/
+
+# Local database backups
+backups/
 
 # TypeScript incremental build info
 *.tsbuildinfo

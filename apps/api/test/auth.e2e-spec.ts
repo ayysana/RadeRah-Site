@@ -71,6 +71,7 @@ describe('Authentication & authorization (e2e, real database)', () => {
 
   beforeEach(async () => {
     await prisma.otpRequest.deleteMany({});
+    await prisma.notification.deleteMany({});
     await prisma.session.deleteMany({});
     await prisma.recoveryCode.deleteMany({});
     await prisma.auditLog.deleteMany({});

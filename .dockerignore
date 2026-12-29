@@ -1,0 +1,17 @@
+# Build context exclusions for the production Docker images.
+node_modules
+**/node_modules
+dist
+apps/api/dist
+.git
+.github
+.env
+.env.*
+apps/api/.env
+apps/api/.env.*
+*.log
+coverage
+package-lock.json
+raderah-phase-0-round2.bundle
+.zcode-site
+.zcode-site.json

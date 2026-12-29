@@ -1,17 +1,23 @@
 import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { StorageService } from '../storage/storage.service.js';
 import { HealthService } from './health.service.js';
 
 describe('HealthService', () => {
-  const buildService = (queryRawImpl: () => Promise<unknown>) => {
+  const buildService = (
+    queryRawImpl: () => Promise<unknown>,
+    storageReady = true,
+  ) => {
     const prisma = { $queryRaw: vi.fn(queryRawImpl) };
+    const storage = { isReady: vi.fn(async () => storageReady) };
     const config = { get: vi.fn((key: string) => (key === 'NODE_ENV' ? 'test' : undefined)) };
     const service = new HealthService(
       prisma as unknown as PrismaService,
       config as unknown as ConfigService<EnvironmentVariables, true>,
+      storage as unknown as StorageService,
     );
-    return { service, prisma };
+    return { service, prisma, storage };
   };
 
   describe('getLiveness', () => {
@@ -37,6 +43,8 @@ describe('HealthService', () => {
 
       expect(result.status).toBe('ok');
       expect(result.checks.database).toBe('up');
+      expect(result.checks.storage).toBe('up');
+      expect(result.databaseLatencyMs).not.toBeNull();
     });
 
     it('reports the database as down when the query fails', async () => {
@@ -48,6 +56,16 @@ describe('HealthService', () => {
 
       expect(result.status).toBe('error');
       expect(result.checks.database).toBe('down');
+    });
+
+    it('reports not-ready when storage is unavailable', async () => {
+      const { service } = buildService(async () => [{ ok: 1 }], false);
+
+      const result = await service.getReadiness();
+
+      expect(result.status).toBe('error');
+      expect(result.checks.database).toBe('up');
+      expect(result.checks.storage).toBe('down');
     });
   });
 });

@@ -1,11 +1,16 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
-  COUNSELORS, FIELDS, FIELD_IMG, fa, jDate, money, num, seminarStatus, type FieldId,
+  COUNSELORS, FIELDS, FIELD_IMG, fa, jDate, money, seminarStatus,
 } from "../lib/data";
-import { courseProgress, useStore, type WalletTx } from "../lib/store";
+import { useAsync } from "../lib/hooks";
 import {
-  Avatar, IcArrow, IcBook, IcCalendar, IcCard, IcChart, IcCheck, IcHeadset, IcMsg,
+  newIdempotencyKey, paymentsApi, type ApiOrder, type ApiOrderStatus,
+} from "../lib/payments";
+import { platform } from "../lib/platform";
+import { useStore } from "../lib/store";
+import {
+  Avatar, IcArrow, IcBook, IcCalendar, IcChart, IcCheck, IcHeadset, IcMsg,
   IcOut, IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress, Stars, StatusBadge,
 } from "../lib/ui";
 
@@ -16,52 +21,62 @@ const TABS: { id: Tab; label: string; ic: React.ReactNode }[] = [
   { id: "courses", label: "دوره‌های من", ic: <IcBook className="h-5 w-5" /> },
   { id: "seminars", label: "سمینارهای من", ic: <IcUsers className="h-5 w-5" /> },
   { id: "bookings", label: "مشاوره‌ها", ic: <IcHeadset className="h-5 w-5" /> },
-  { id: "wallet", label: "کیف پول", ic: <IcWallet className="h-5 w-5" /> },
+  { id: "wallet", label: "پرداخت‌ها", ic: <IcWallet className="h-5 w-5" /> },
   { id: "reviews", label: "نظرات من", ic: <IcMsg className="h-5 w-5" /> },
   { id: "settings", label: "تنظیمات", ic: <IcTarget className="h-5 w-5" /> },
 ];
 
-const PRESETS = [200_000, 500_000, 1_000_000, 2_000_000];
-
 export default function Dashboard() {
-  const { state, user, logout, addFunds, setProfile, toast } = useStore();
+  const { state, user, logout, setProfile, toast } = useStore();
   const nav = useNavigate();
   const [tab, setTab] = useState<Tab>("overview");
-  const [fundOpen, setFundOpen] = useState(false);
-  const [amount, setAmount] = useState(500_000);
-  const [custom, setCustom] = useState("");
-  const [paying, setPaying] = useState(false);
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
   const [pName, setPName] = useState("");
   const [pEmail, setPEmail] = useState("");
+  const enrollmentsState = useAsync(() => platform.myEnrollments(), []);
+  const ordersState = useAsync(() => paymentsApi.myOrders({ limit: 50 }), []);
+  const invoicesState = useAsync(() => paymentsApi.myInvoices(), []);
+  const gatewayState = useAsync(() => paymentsApi.status(), []);
+  const invoiceState = useAsync(
+    () => (invoiceOrderId ? paymentsApi.invoice(invoiceOrderId) : Promise.resolve(null)),
+    [invoiceOrderId],
+  );
 
   if (!user) return <Navigate to="/login" replace />;
   const name = pName || user.name;
   const email = pEmail || user.email;
 
-  const myCourses = state.courses.filter((c) => user.enrolled.includes(c.id));
+  const myCourses = enrollmentsState.data ?? [];
+  const orders = ordersState.data?.items ?? [];
+  const invoices = invoicesState.data ?? [];
+  const paidOrders = orders.filter((o) => o.status === "PAID");
+  const gatewayEnabled = Boolean(gatewayState.data?.enabled);
   const mySeminars = state.seminars.filter((s) => user.seminars.includes(s.id));
   const myBookings = state.bookings.filter((b) => b.userId === user.id);
   const myReviews = state.reviews.filter((r) => r.userId === user.id);
   const counselor = COUNSELORS.find((c) => c.id === user.counselorId);
   const nextBooking = myBookings.find((b) => b.status === "accepted" || b.status === "pending");
-  const doneCourses = myCourses.filter((c) => courseProgress(user, c) >= 100);
+  const doneCourses = myCourses.filter((c) => c.progress.percent >= 100);
 
-  const pay = () => {
-    const val = custom ? parseInt(custom.replace(/[^\d]/g, ""), 10) : amount;
-    if (!val || val < 10_000) { toast("حداقل مبلغ شارژ ۱۰ هزار تومان است.", "err"); return; }
-    setPaying(true);
-    setTimeout(() => {
-      addFunds(val);
-      setPaying(false);
-      setFundOpen(false);
-      setCustom("");
-    }, 1300);
+  const resumePayment = async (order: ApiOrder) => {
+    setPayingId(order.id);
+    try {
+      const init = await paymentsApi.payOrder(order.id, newIdempotencyKey("pay"));
+      window.location.href = init.redirectUrl;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "اتصال به درگاه پرداخت ناموفق بود.", "err");
+      setPayingId(null);
+      ordersState.reload();
+    }
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (name.trim().length < 3) { toast("نام کوتاه است.", "err"); return; }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { toast("ایمیل معتبر نیست.", "err"); return; }
-    setProfile(name.trim(), email.trim());
+    try {
+      await setProfile(name.trim(), email.trim());
+    } catch { /* toast در store نمایش داده شد */ }
   };
 
   const stat = (label: string, value: string, accent: string) => (
@@ -79,7 +94,7 @@ export default function Dashboard() {
           <p className="mt-1 text-sm text-slate-500">عضویت از {jDate(user.joined)} · خوشحالیم که اینجایی 👋</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setFundOpen(true)} className="btn-saff"><IcPlus className="h-4 w-4" /> شارژ کیف پول</button>
+          <Link to="/courses" className="btn-saff"><IcPlus className="h-4 w-4" /> خرید دوره</Link>
           <button onClick={() => { logout(); nav("/"); }} className="btn-ghost"><IcOut className="h-4 w-4" /> خروج</button>
         </div>
       </div>
@@ -119,7 +134,7 @@ export default function Dashboard() {
           {tab === "overview" && (
             <div className="space-y-6">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {stat("موجودی کیف پول", money(user.balance), "text-saff")}
+                {stat("سفارش‌های پرداخت‌شده", fa(paidOrders.length), "text-saff")}
                 {stat("دوره‌های فعال", fa(myCourses.length), "text-turq")}
                 {stat("سمینارهای من", fa(mySeminars.length), "text-turq")}
                 {stat("دورهٔ کامل‌شده", fa(doneCourses.length), "text-coral")}
@@ -138,13 +153,13 @@ export default function Dashboard() {
                 ) : (
                   <div className="space-y-4">
                     {myCourses.slice(0, 3).map((c) => {
-                      const p = courseProgress(user, c);
+                      const p = c.progress.percent;
                       return (
                         <div key={c.id} className="flex items-center gap-4 rounded-lg bg-ink p-4">
-                          <img src={FIELD_IMG[c.field]} alt="" className="h-14 w-20 rounded-lg object-cover" />
+                          <img src={c.course.coverImageUrl || FIELD_IMG[c.course.field]} alt="" className="h-14 w-20 rounded-lg object-cover" />
                           <div className="flex-1">
                             <div className="flex items-center justify-between">
-                              <Link to={`/courses/${c.id}`} className="text-sm font-black text-slate-100 transition hover:text-turq">{c.title}</Link>
+                              <Link to={`/learn/${c.course.slug}`} className="text-sm font-black text-slate-100 transition hover:text-turq">{c.course.title}</Link>
                               <span className={`text-xs font-black ${p >= 100 ? "text-saff" : "text-turq"}`}>{fa(p)}٪</span>
                             </div>
                             <Progress value={p} className="mt-2" />
@@ -180,15 +195,15 @@ export default function Dashboard() {
                   )}
                 </div>
 
-                {/* آخرین تراکنش‌ها */}
+                {/* آخرین سفارش‌ها */}
                 <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
                   <div className="mb-4 flex items-center justify-between">
-                    <h2 className="font-display text-xl text-slate-100">آخرین تراکنش‌ها</h2>
-                    <button onClick={() => setTab("wallet")} className="cursor-pointer text-xs font-black text-turq transition hover:text-teal-300">کیف پول ←</button>
+                    <h2 className="font-display text-xl text-slate-100">آخرین سفارش‌ها</h2>
+                    <button onClick={() => setTab("wallet")} className="cursor-pointer text-xs font-black text-turq transition hover:text-teal-300">همهٔ پرداخت‌ها ←</button>
                   </div>
                   <div className="space-y-2.5">
-                    {user.history.slice(0, 3).map((h) => <TxRow key={h.id} h={h} />)}
-                    {user.history.length === 0 && <p className="text-sm text-slate-500">تراکنشی نداری.</p>}
+                    {orders.slice(0, 3).map((order) => <OrderRow key={order.id} order={order} />)}
+                    {orders.length === 0 && <p className="text-sm text-slate-500">هنوز سفارشی نداری.</p>}
                   </div>
                 </div>
               </div>
@@ -205,24 +220,24 @@ export default function Dashboard() {
                 </div>
               ) : (
                 myCourses.map((c) => {
-                  const p = courseProgress(user, c);
-                  const fld = FIELDS.find((x) => x.id === c.field)!;
+                  const p = c.progress.percent;
+                  const fld = FIELDS.find((x) => x.id === c.course.field)!;
                   return (
                     <div key={c.id} className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-ink2/70 p-5 sm:flex-row sm:items-center">
-                      <img src={FIELD_IMG[c.field]} alt="" className="h-24 w-full rounded-lg object-cover sm:w-36" />
+                      <img src={c.course.coverImageUrl || FIELD_IMG[c.course.field]} alt="" className="h-24 w-full rounded-lg object-cover sm:w-36" />
                       <div className="flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-xl text-slate-100">{c.title}</h3>
+                          <h3 className="font-display text-xl text-slate-100">{c.course.title}</h3>
                           <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${fld.id === "exp" ? "bg-coral/12 text-coral" : fld.id === "math" ? "bg-turq/12 text-turq" : "bg-saff/12 text-saff"}`}>{fld.name}</span>
                           {p >= 100 && <span className="rounded-full bg-saff px-2.5 py-0.5 text-[10px] font-black text-ink">🎓 کامل شد</span>}
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">{c.teacher} · {fa(c.hours)} ساعت</p>
+                        <p className="mt-1 text-xs text-slate-500">{c.course.teacherName} · {fa(c.course.durationHours)} ساعت</p>
                         <div className="mt-3 flex items-center gap-3">
                           <Progress value={p} className="flex-1" />
                           <span className="text-xs font-black text-turq">{fa(p)}٪</span>
                         </div>
                       </div>
-                      <Link to={`/courses/${c.id}`} className="btn-turq shrink-0 justify-center !py-2 text-sm">ادامهٔ دوره</Link>
+                      <Link to={`/learn/${c.course.slug}`} className="btn-turq shrink-0 justify-center !py-2 text-sm">ادامهٔ دوره</Link>
                     </div>
                   );
                 })
@@ -300,16 +315,77 @@ export default function Dashboard() {
             <div className="space-y-6">
               <div className="relative overflow-hidden rounded-2xl border border-saff/30 bg-gradient-to-l from-pine/80 to-ink2 p-7">
                 <div className="pointer-events-none absolute -left-10 -top-10 h-40 w-40 rounded-full bg-saff/10 blur-2xl" />
-                <p className="text-sm font-bold text-slate-400">موجودی فعلی کیف پول</p>
-                <p className="mt-2 font-display text-5xl text-saff">{money(user.balance)}</p>
-                <button onClick={() => setFundOpen(true)} className="btn-saff mt-5"><IcCard className="h-5 w-5" /> شارژ از درگاه بانکی</button>
+                <p className="text-sm font-bold text-slate-400">مجموع پرداخت‌های موفق</p>
+                <p className="mt-2 font-display text-5xl text-saff">
+                  {money(paidOrders.reduce((sum, o) => sum + o.total, 0))}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  {fa(paidOrders.length)} سفارش پرداخت‌شده · {fa(invoices.length)} فاکتور صادرشده
+                </p>
+                {!gatewayEnabled && (
+                  <p className="mt-4 rounded-lg border border-saff/30 bg-ink/60 px-4 py-3 text-xs leading-6 text-slate-400">
+                    درگاه پرداخت آنلاین هنوز فعال نشده است؛ سفارش‌های در انتظار پرداخت پس از
+                    فعال‌سازی درگاه قابل پرداخت می‌شوند.
+                  </p>
+                )}
               </div>
               <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
-                <h3 className="font-display text-xl text-slate-100">تاریخچهٔ تراکنش‌ها</h3>
-                <div className="mt-4 divide-y divide-slate-800">
-                  {user.history.map((h) => <TxRow key={h.id} h={h} big />)}
-                  {user.history.length === 0 && <p className="py-4 text-sm text-slate-500">تراکنشی ثبت نشده.</p>}
-                </div>
+                <h3 className="font-display text-xl text-slate-100">سفارش‌ها و فاکتورها</h3>
+                {ordersState.loading ? (
+                  <div className="mt-4 space-y-3">
+                    <div className="h-16 animate-pulse rounded-lg bg-ink" />
+                    <div className="h-16 animate-pulse rounded-lg bg-ink" />
+                  </div>
+                ) : ordersState.error ? (
+                  <p className="mt-4 rounded-lg bg-ink p-4 text-sm text-coral">{ordersState.error}</p>
+                ) : orders.length === 0 ? (
+                  <p className="mt-4 rounded-lg bg-ink p-5 text-sm text-slate-500">
+                    هنوز سفارشی نداری. <Link to="/courses" className="font-black text-saff">دیدن دوره‌ها ←</Link>
+                  </p>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {orders.map((order) => (
+                      <div key={order.id} className="rounded-xl border border-slate-800 bg-ink p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-black text-slate-100" dir="ltr">{order.orderNumber}</p>
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              {jDate(new Date(order.createdAt).getTime())}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <OrderStatusBadge status={order.status} />
+                            <span className="font-display text-lg text-saff">{money(order.total)}</span>
+                          </div>
+                        </div>
+                        <div className="mt-3 space-y-1 border-t border-slate-800 pt-3 text-xs text-slate-400">
+                          {order.items.map((item) => (
+                            <p key={item.id}>• {item.title} — {money(item.unitPrice)}</p>
+                          ))}
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {order.status === "PENDING" && (
+                            <button
+                              onClick={() => resumePayment(order)}
+                              disabled={!gatewayEnabled || payingId === order.id}
+                              className="btn-saff !py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {payingId === order.id ? "در حال اتصال…" : "پرداخت"}
+                            </button>
+                          )}
+                          {order.invoice && (
+                            <button
+                              onClick={() => setInvoiceOrderId(order.id)}
+                              className="btn-ghost !py-1.5 text-xs"
+                            >
+                              مشاهدهٔ فاکتور
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -373,45 +449,80 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* مودال شارژ کیف پول */}
-      <Modal open={fundOpen} onClose={() => !paying && setFundOpen(false)} title="شارژ کیف پول">
-        <div className="grid grid-cols-2 gap-2.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p}
-              onClick={() => { setAmount(p); setCustom(""); }}
-              className={`cursor-pointer rounded-lg border px-3 py-3 text-sm font-black transition ${
-                !custom && amount === p ? "border-saff bg-saff/12 text-saff" : "border-slate-700 text-slate-300 hover:border-slate-500"
-              }`}
-            >
-              {num(p)} تومان
-            </button>
-          ))}
-        </div>
-        <label className="mt-4 block">
-          <span className="mb-1.5 block text-xs font-bold text-slate-400">یا مبلغ دلخواه (تومان)</span>
-          <input value={custom} onChange={(e) => setCustom(e.target.value)} className="inp" dir="ltr" placeholder="مثلاً 750000" inputMode="numeric" />
-        </label>
-        <button onClick={pay} disabled={paying} className="btn-saff mt-5 w-full justify-center py-3 disabled:cursor-wait disabled:opacity-70">
-          {paying ? "در حال اتصال به درگاه بانک…" : <><IcCard className="h-5 w-5" /> پرداخت امن</>}
-        </button>
-        <p className="mt-3 text-center text-[11px] text-slate-600">پرداخت آزمایشی (دمو) — هیچ پول واقعی جابه‌جا نمی‌شود.</p>
+      {/* مودال فاکتور */}
+      <Modal
+        open={Boolean(invoiceOrderId)}
+        onClose={() => setInvoiceOrderId(null)}
+        title="فاکتور سفارش"
+      >
+        {invoiceState.loading && <p className="text-sm text-slate-500">در حال بارگذاری فاکتور…</p>}
+        {invoiceState.error && <p className="text-sm text-coral">{invoiceState.error}</p>}
+        {invoiceState.data && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">شمارهٔ فاکتور</span>
+              <span className="font-black text-slate-100" dir="ltr">{invoiceState.data.invoiceNumber}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">تاریخ صدور</span>
+              <span className="text-slate-200">
+                {jDate(new Date(invoiceState.data.issuedAt).getTime())}
+              </span>
+            </div>
+            <div className="rounded-lg bg-ink p-3">
+              {invoiceState.data.snapshot.items.map((item, index) => (
+                <div key={index} className="flex items-center justify-between py-1 text-xs">
+                  <span className="text-slate-300">{item.title}</span>
+                  <span className="text-slate-200">{money(item.unitPrice)}</span>
+                </div>
+              ))}
+              <div className="mt-2 flex items-center justify-between border-t border-slate-800 pt-2 font-black">
+                <span className="text-slate-200">جمع کل</span>
+                <span className="text-saff">{money(invoiceState.data.snapshot.total)}</span>
+              </div>
+            </div>
+            {invoiceState.data.snapshot.payment && (
+              <p className="text-[11px] text-slate-500">
+                کد پیگیری پرداخت:{" "}
+                <span dir="ltr">{invoiceState.data.snapshot.payment.refId ?? "—"}</span>
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
     </section>
   );
 }
 
-function TxRow({ h, big = false }: { h: WalletTx; big?: boolean }) {
-  const plus = h.amount > 0;
+const ORDER_STATUS: Record<ApiOrderStatus, { label: string; cls: string }> = {
+  PENDING: { label: "در انتظار پرداخت", cls: "bg-saff/12 text-saff" },
+  PAID: { label: "پرداخت‌شده", cls: "bg-turq/12 text-turq" },
+  FAILED: { label: "ناموفق", cls: "bg-coral/12 text-coral" },
+  CANCELED: { label: "لغوشده", cls: "bg-slate-700/60 text-slate-300" },
+  REFUNDED: { label: "بازگشت‌وجه", cls: "bg-saff/12 text-saff" },
+};
+
+function OrderStatusBadge({ status }: { status: ApiOrderStatus }) {
+  const meta = ORDER_STATUS[status] ?? { label: status, cls: "bg-slate-700/60 text-slate-300" };
   return (
-    <div className={`flex items-center justify-between gap-3 ${big ? "py-3.5" : "py-2"}`}>
+    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${meta.cls}`}>
+      {meta.label}
+    </span>
+  );
+}
+
+function OrderRow({ order }: { order: ApiOrder }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2">
       <div>
-        <p className={`font-bold text-slate-200 ${big ? "text-sm" : "text-xs"}`}>{h.title}</p>
-        <p className="text-[11px] text-slate-600">{jDate(h.date)}</p>
+        <p className="text-xs font-bold text-slate-200">
+          {order.items.map((item) => item.title).join("، ") || order.orderNumber}
+        </p>
+        <p className="text-[11px] text-slate-600">
+          {jDate(new Date(order.createdAt).getTime())} · {ORDER_STATUS[order.status]?.label ?? order.status}
+        </p>
       </div>
-      <span className={`shrink-0 font-display text-lg ${plus ? "text-turq" : "text-coral"}`}>
-        {plus ? "+" : "−"}{money(Math.abs(h.amount))}
-      </span>
+      <span className="shrink-0 font-display text-lg text-saff">{money(order.total)}</span>
     </div>
   );
 }

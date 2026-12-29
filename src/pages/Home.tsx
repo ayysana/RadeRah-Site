@@ -4,7 +4,9 @@ import {
   COUNSELORS, FIELDS, FIELD_IMG, HOME_STATS, KONKUR_TIME, SEMINARS, TESTIMONIALS,
   TICKER_MAJORS, fa, jDate, money, seminarStatus, type FieldId,
 } from "../lib/data";
-import { useStore, avgRating } from "../lib/store";
+import { useAsync } from "../lib/hooks";
+import { platform } from "../lib/platform";
+import { useStore } from "../lib/store";
 import {
   Avatar, CountUp, FieldTag, IcArrow, IcCalendar, IcCap, IcChev, IcClock, IcHeadset,
   IcPlay, IcSpark, IcTarget, IcUsers, Reveal, SectionHead, Stars, StatusBadge,
@@ -74,6 +76,10 @@ export default function Home() {
   const { state } = useStore();
   const [field, setField] = useState<FieldId>("exp");
   const f = FIELDS.find((x) => x.id === field)!;
+  const coursesState = useAsync(() => platform.courses({ limit: 6 }), []);
+  const courses = coursesState.data?.items ?? [];
+  const featuredCourse = courses.find((course) => course.featured) ?? courses[0];
+  const otherCourses = courses.filter((course) => course.id !== featuredCourse?.id).slice(0, 4);
 
   return (
     <>
@@ -323,14 +329,22 @@ export default function Home() {
             desc="هر دوره تمام درس‌های تخصصی رشته را پوشش می‌دهد؛ ویدیوهای آموزشی، کلاس آنلاین هفتگی و تحلیل آزمون."
           />
           <div className="grid gap-6 lg:grid-cols-3">
-            {state.courses.filter((c) => c.featured).slice(0, 1).map((c) => {
-              const r = avgRating(state.reviews, "course", c.id);
+            {coursesState.loading && (
+              <div className="h-96 animate-pulse rounded-2xl border border-slate-800 bg-ink2/60" />
+            )}
+            {coursesState.error && (
+              <div className="rounded-2xl border border-coral/40 bg-coral/10 p-8 text-sm font-bold text-coral lg:col-span-3">
+                بارگذاری دوره‌ها ناموفق بود. {coursesState.error}
+              </div>
+            )}
+            {featuredCourse && (() => {
+              const c = featuredCourse;
               const fld = FIELDS.find((x) => x.id === c.field)!;
               return (
                 <Reveal key={c.id} className="lg:row-span-2">
-                  <Link to={`/courses/${c.id}`} className="card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-saff/30 bg-ink2">
+                  <Link to={`/courses/${c.slug}`} className="card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-saff/30 bg-ink2">
                     <div className="relative h-52 overflow-hidden">
-                      <img src={FIELD_IMG[c.field]} alt={c.title} className="h-full w-full object-cover transition duration-700 group-hover:scale-105" loading="lazy" />
+                      <img src={c.coverImageUrl || FIELD_IMG[c.field]} alt={c.title} className="h-full w-full object-cover transition duration-700 group-hover:scale-105" loading="lazy" />
                       <div className="absolute inset-0 bg-gradient-to-t from-ink2 via-ink2/30 to-transparent" />
                       <span className="absolute right-4 top-4 rounded-full bg-saff px-3 py-1 text-xs font-black text-ink">
                         پیشنهاد ویژه
@@ -341,21 +355,25 @@ export default function Home() {
                       </div>
                     </div>
                     <div className="flex flex-1 flex-col p-5">
-                      <p className="text-sm leading-7 text-slate-400">{c.desc}</p>
+                      <p className="text-sm leading-7 text-slate-400">{c.subtitle ?? c.teacherName}</p>
                       <div className="mt-4 flex items-center gap-3 text-xs text-slate-500">
-                        <Stars value={r.avg || c.rating} />
-                        <span className="font-bold text-slate-300">{fa((r.avg || c.rating).toFixed(1))}</span>
-                        <span>({r.count > 0 ? fa(r.count) : "۴۲۰+"} نظر)</span>
+                        <Stars value={c.rating.avg} />
+                        <span className="font-bold text-slate-300">{c.rating.count > 0 ? fa(c.rating.avg.toFixed(1)) : "جدید"}</span>
+                        {c.rating.count > 0 && <span>({fa(c.rating.count)} نظر)</span>}
                       </div>
                       <div className="mt-auto pt-5">
                         <div className="flex items-end justify-between">
                           <div>
-                            <p className="text-xs text-slate-500 line-through">{money(c.oldPrice)}</p>
-                            <p className="font-display text-3xl text-saff">{money(c.price)}</p>
+                            {c.compareAtPrice && c.compareAtPrice > c.price && (
+                              <p className="text-xs text-slate-500 line-through">{money(c.compareAtPrice)}</p>
+                            )}
+                            <p className="font-display text-3xl text-saff">{c.price === 0 ? "رایگان" : money(c.price)}</p>
                           </div>
-                          <span className="rounded-lg bg-coral/15 px-2.5 py-1 text-sm font-black text-coral">
-                            {fa(Math.round((1 - c.price / c.oldPrice) * 100))}٪ تخفیف
-                          </span>
+                          {c.compareAtPrice && c.compareAtPrice > c.price && (
+                            <span className="rounded-lg bg-coral/15 px-2.5 py-1 text-sm font-black text-coral">
+                              {fa(Math.round((1 - c.price / c.compareAtPrice) * 100))}٪ تخفیف
+                            </span>
+                          )}
                         </div>
                         <div className="btn-saff mt-4 justify-center">مشاهدهٔ دوره و خرید</div>
                       </div>
@@ -363,27 +381,26 @@ export default function Home() {
                   </Link>
                 </Reveal>
               );
-            })}
-            {state.courses.filter((c) => !c.featured).slice(0, 4).map((c, i) => {
-              const r = avgRating(state.reviews, "course", c.id);
+            })()}
+            {otherCourses.map((c, i) => {
               const fld = FIELDS.find((x) => x.id === c.field)!;
               return (
                 <Reveal key={c.id} delay={i * 90}>
-                  <Link to={`/courses/${c.id}`} className="card-hover group block h-full overflow-hidden rounded-xl border border-slate-800 bg-ink2/70">
+                  <Link to={`/courses/${c.slug}`} className="card-hover group block h-full overflow-hidden rounded-xl border border-slate-800 bg-ink2/70">
                     <div className="relative h-32 overflow-hidden">
-                      <img src={FIELD_IMG[c.field]} alt={c.title} className="h-full w-full object-cover transition duration-700 group-hover:scale-108" loading="lazy" />
+                      <img src={c.coverImageUrl || FIELD_IMG[c.field]} alt={c.title} className="h-full w-full object-cover transition duration-700 group-hover:scale-108" loading="lazy" />
                       <div className="absolute inset-0 bg-gradient-to-t from-ink2 to-transparent" />
                       <FieldTag f={c.field} name={fld.name} className="absolute right-3 top-3" />
                     </div>
                     <div className="p-4">
                       <h3 className="font-display text-xl leading-snug text-slate-100 transition group-hover:text-turq">{c.title}</h3>
-                      <p className="mt-1 text-xs font-bold text-slate-500">{c.teacher}</p>
+                      <p className="mt-1 text-xs font-bold text-slate-500">{c.teacherName}</p>
                       <div className="mt-3 flex items-center justify-between">
                         <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                          <Stars value={r.avg || c.rating} size="w-3.5 h-3.5" />
-                          {fa((r.avg || c.rating).toFixed(1))}
+                          <Stars value={c.rating.avg} size="w-3.5 h-3.5" />
+                          {c.rating.count > 0 ? fa(c.rating.avg.toFixed(1)) : "جدید"}
                         </span>
-                        <p className="font-display text-lg text-saff">{money(c.price)}</p>
+                        <p className="font-display text-lg text-saff">{c.price === 0 ? "رایگان" : money(c.price)}</p>
                       </div>
                     </div>
                   </Link>

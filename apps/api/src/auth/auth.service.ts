@@ -23,6 +23,7 @@ import {
 import { normalizeIranianMobile } from '../common/phone.js';
 import { ConfigService } from '@nestjs/config';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { OtpService } from './otp.service.js';
 import { CSRF_COOKIE, SESSION_COOKIE, SessionService } from './session.service.js';
 import type { AuthenticatedRequest } from '../common/security/roles.guard.js';
@@ -82,6 +83,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private get appSecret(): string {
@@ -101,6 +103,47 @@ export class AuthService {
       });
     }
     return user.failedLoginAttempts;
+  }
+
+  /** Updates the authenticated user's display name and e-mail. */
+  async updateProfile(
+    userId: string,
+    dto: { name?: string; email?: string },
+  ): Promise<PublicProfile> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    const data: {
+      firstName?: string | null;
+      lastName?: string | null;
+      email?: string;
+    } = {};
+    if (dto.name !== undefined) {
+      const parts = dto.name.trim().split(/\s+/).filter(Boolean);
+      data.firstName = parts[0] ?? null;
+      data.lastName = parts.slice(1).join(' ') || null;
+    }
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase();
+      if (email !== user.email) {
+        const existing = await this.prisma.user.findUnique({ where: { email } });
+        if (existing) {
+          throw new ConflictException('این ایمیل قبلاً برای حساب دیگری ثبت شده است.');
+        }
+        data.email = email;
+      }
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data,
+    });
+    if (data.email !== undefined && data.email !== user.email) {
+      await this.notifications.securityAlert(
+        userId,
+        'ایمیل حساب شما تغییر کرد.',
+      );
+    }
+    return toProfile(updated);
   }
 
   /* ------------------------------ students ------------------------------ */
@@ -524,6 +567,7 @@ export class AuthService {
         httpOnly: true;
         secure: boolean;
         sameSite: 'lax';
+        priority: 'high';
         path: string;
         maxAge: number;
       };

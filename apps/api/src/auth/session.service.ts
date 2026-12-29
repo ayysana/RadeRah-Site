@@ -76,6 +76,7 @@ export class SessionService {
       httpOnly: true;
       secure: boolean;
       sameSite: 'lax';
+      priority: 'high';
       path: string;
       maxAge: number;
     };
@@ -106,6 +107,7 @@ export class SessionService {
         httpOnly: true,
         secure: this.isProduction,
         sameSite: 'lax',
+        priority: 'high',
         path: '/',
         maxAge: ttlSeconds,
       },

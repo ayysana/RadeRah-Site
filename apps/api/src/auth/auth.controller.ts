@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -25,6 +26,7 @@ import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { RecoverDto } from './dto/recover.dto.js';
 import { RequestOtpDto } from './dto/request-otp.dto.js';
 import { TotpEnableDto } from './dto/totp-enable.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 
 /**
@@ -107,6 +109,16 @@ export class AuthController {
   @UseGuards(SessionGuard, RolesGuard)
   async me(@CurrentUser() user: CurrentUserType) {
     return { user: await this.auth.me(user.id) };
+  }
+
+  /** Updates the caller's display name and e-mail address. */
+  @Patch('me')
+  @UseGuards(SessionGuard, RolesGuard)
+  async updateMe(
+    @CurrentUser() user: CurrentUserType,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return { user: await this.auth.updateProfile(user.id, dto) };
   }
 
   /** Signs out: revokes the session and clears the cookies. */

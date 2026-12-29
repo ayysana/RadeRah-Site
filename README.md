@@ -12,6 +12,10 @@ This repository is a **pnpm workspace monorepo**:
 | `/` (this package, `@raderah/web`) | React + TypeScript + Vite public website (Persian, RTL) |
 | `apps/api` | NestJS REST API (modular monolith) + Prisma + PostgreSQL |
 | `docker-compose.yml` | Local development PostgreSQL database |
+| `docker-compose.prod.yml` | Production stack (db + api + web) |
+| `deploy/` | nginx configs (container + host TLS) and systemd unit |
+| `scripts/` | backup / restore / deploy / rollback scripts |
+| `docs/` | per-phase documentation (see [docs/README.md](docs/README.md)) |
 
 ## Prerequisites
 
@@ -86,6 +90,11 @@ All commands run from the repository root:
 | `pnpm db:migrate` | Create/apply a development migration |
 | `pnpm db:deploy` | Apply pending migrations (CI/prod style) |
 | `pnpm db:studio` | Open Prisma Studio (database browser) |
+| `pnpm --filter @raderah/api lint` | Lint the API (oxlint, type-aware) |
+| `pnpm --filter @raderah/api typecheck` | TypeScript checks (API) |
+| `pnpm --filter @raderah/api test` | API unit tests (vitest) |
+| `pnpm --filter @raderah/api build` | Production build of the API (needed before e2e) |
+| `E2E_DATABASE_URL=… pnpm --filter @raderah/api test:e2e` | Full API integration/e2e suite |
 
 ### Database
 
@@ -107,13 +116,17 @@ Files are git-ignored; only `*.env.example` templates are committed.
 
 | File | Used by | Content |
 | --- | --- | --- |
-| `.env` | docker compose | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` |
-| `apps/api/.env` | API runtime | `NODE_ENV`, `PORT`, `DATABASE_URL`, `APP_SECRET`, `OTP_DELIVERY`, `SESSION_TTL_HOURS`, `CORS_ORIGIN` |
+| `.env` | local docker compose | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` |
+| `apps/api/.env` | API runtime (dev) | see `apps/api/.env.example` |
+| `.env.production` | production compose | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` |
+| `apps/api/.env.production` | API runtime (prod) | DB, secrets, storage, payments, SMS/email, SpotPlayer — see `apps/api/.env.production.example` |
 
 The API validates its environment at boot and refuses to start on invalid
 configuration (fail fast) — including a missing/short `APP_SECRET` and a
-`console` OTP delivery in production. The website does not use environment
-variables.
+`console` OTP delivery in production. Production additionally requires
+`STORAGE_DRIVER=s3` and rejects placeholder secrets, `CORS_ORIGIN=*`, the
+mock payment gateway and sandbox mode. The website does not use environment
+variables (it is served same-origin behind nginx).
 
 ## Authentication (Phase 1)
 
@@ -123,9 +136,11 @@ variables.
   hashed (HMAC-SHA256 keyed with `APP_SECRET` — raw codes are never stored),
   capped at 5 wrong attempts, and rate-limited per phone (60 s cooldown,
   5/hour) and per IP (30/hour).
-- **SMS delivery is not implemented.** With the default `OTP_DELIVERY=none`,
-  OTP requests fail; `console` is for development and rejected in production.
-  Student login requires a real SMS provider before production use.
+- **SMS delivery (Phase 7)** is implemented through configurable providers.
+  Set `OTP_DELIVERY=sms` with `SMS_PROVIDER=kavenegar` (API key + sender) to
+  deliver OTP codes; `console` is development-only and rejected in
+  production, and the default `none` records requests without sending. The
+  same provider powers course/payment/security notifications.
 - **Staff** (editor/admin/superadmin) sign in with an email + Argon2id
   password and a mandatory TOTP second factor. Ten one-time recovery codes
   are issued at enrollment. Recovery requires the password and a code,
@@ -161,6 +176,23 @@ their sessions) when re-run with the same email.
   sessions surface a toast and return the user to the login page.
 
 ## Continuous integration
+
+## Platform features (Phases 2–10)
+
+| Phase | Delivered | Docs |
+| --- | --- | --- |
+| 2 | Courses, categories, sections/lessons, enrollment, progress, reviews | (catalog module) |
+| 3 | SpotPlayer DRM licenses + official web player | [docs/spotplayer.md](docs/spotplayer.md) |
+| 4 | Educational files + S3 storage + articles CMS | [docs/content.md](docs/content.md) |
+| 5 | Orders, payments, refunds, invoices (real Iranian gateways) | [docs/payments.md](docs/payments.md) |
+| 6 | Admin dashboard: users, staff, RBAC, audit logs, settings | [docs/admin.md](docs/admin.md) |
+| 7 | SMS/email notifications, Persian templates, retries | [docs/notifications.md](docs/notifications.md) |
+| 8 | Security hardening, rate limiting, redacted logs, health, Docker/nginx | [docs/security.md](docs/security.md) · [docs/operations.md](docs/operations.md) |
+| 9 | Unit, integration, e2e, database and frontend tests | [docs/testing.md](docs/testing.md) |
+| 10 | Deployment, launch checklist, backups, rollback | [docs/deployment.md](docs/deployment.md) · [docs/backup.md](docs/backup.md) |
+
+The public routes (فایل‌های آموزشی، مقالات و محتوای آموزشی، دوره‌ها) are all
+backed by the real API; the admin panel reads live data from `/api/v1/admin/*`.
 
 `.github/workflows/ci.yml` runs on every push/PR:
 

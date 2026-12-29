@@ -1,0 +1,669 @@
+{
+  "categories": [
+    {
+      "slug": "courses",
+      "name": "دوره‌های تخصصی",
+      "description": "دوره‌های جامع کنکور رَدِ راه",
+      "order": 0,
+      "parentSlug": null
+    },
+    {
+      "slug": "field-exp",
+      "name": "رشتهٔ تجربی",
+      "description": "دوره‌های تخصصی رشتهٔ تجربی",
+      "order": 0,
+      "parentSlug": "courses"
+    },
+    {
+      "slug": "field-math",
+      "name": "رشتهٔ ریاضی",
+      "description": "دوره‌های تخصصی رشتهٔ ریاضی",
+      "order": 1,
+      "parentSlug": "courses"
+    },
+    {
+      "slug": "field-hum",
+      "name": "رشتهٔ انسانی",
+      "description": "دوره‌های تخصصی رشتهٔ انسانی",
+      "order": 2,
+      "parentSlug": "courses"
+    }
+  ],
+  "instructors": [
+    {
+      "name": "دکتر آرش کمالی",
+      "bio": "دکترای حرفه‌ای پزشکی دانشگاه تهران، رتبهٔ ۱۲۰ منطقه ۱؛ طراح برنامه‌های رتبه‌ساز رَدِ راه با بیش از ۲۱۰۰ جلسهٔ مشاوره."
+    },
+    {
+      "name": "دکتر لیلا احمدی",
+      "bio": "دندان‌پزشک، رتبهٔ ۲۱۰ منطقه ۲؛ طراح متد «زیست ترکیبی ۹۰ روزه» برای جمع‌بندی فشرده."
+    },
+    {
+      "name": "دکتر شهرام توکلی",
+      "bio": "دکترای داروسازی و مسئول فنی داروخانه؛ ۱۲ سال تجربه در صنعت دارو."
+    },
+    {
+      "name": "مهندس سارا محمدی",
+      "bio": "فارغ‌التحصیل صنعتی شریف، توسعه‌دهندهٔ ارشد نرم‌افزار و مشاور داوطلبان ریاضی."
+    },
+    {
+      "name": "مهندس کیانوش شریفی",
+      "bio": "کارشناسی ارشد مهندسی برق امیرکبیر، طراح سیستم‌های قدرت."
+    },
+    {
+      "name": "مهندس نگار فرزانه",
+      "bio": "معمار و طراح شهری، برندهٔ دو جایزهٔ طراحی داخلی."
+    },
+    {
+      "name": "دکتر نیما رستگار",
+      "bio": "دکترای حقوق، وکیل پایه‌یک دادگستری، رتبهٔ ۴۵ کنکور انسانی و ۱۱ سال سابقهٔ مشاوره."
+    },
+    {
+      "name": "دکتر الهه کاظمی",
+      "bio": "دکترای روان‌شناسی بالینی و درمانگر شناختی-رفتاری."
+    }
+  ],
+  "courses": [
+    {
+      "slug": "c-med",
+      "title": "دورهٔ جامع پزشکی و علوم پایه",
+      "description": "پوشش کامل دروس تخصصی تجربی برای داوطلبان پزشکی؛ از زیست مفهومی تا شیمی مسئله‌محور، با کلاس آنلاین هفتگی و تحلیل آزمون.",
+      "field": "EXP",
+      "categorySlug": "field-exp",
+      "instructorName": "دکتر آرش کمالی",
+      "teacherName": "دکتر آرش کمالی",
+      "price": 2890000,
+      "compareAtPrice": 3900000,
+      "durationHours": 320,
+      "featured": true,
+      "sections": [
+        {
+          "title": "زیست‌شناسی ترکیبی",
+          "description": "مدرس زیست با متد «ترکیبی سه پایه»؛ طراح سؤالات آزمون‌های آزمایشی کشوری. — تسلط بر مفاهیم دهم تا دوازدهم، تحلیل شکل‌ها و نمودارها، تست‌زنی ترکیبی",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — سلول و بافت‌ها",
+              "order": 0,
+              "durationMinutes": 75,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — ژنتیک کلاسیک",
+              "order": 1,
+              "durationMinutes": 80,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — ژنتیک جمعیت و جهش",
+              "order": 2,
+              "durationMinutes": 85,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۴ — فیزیولوژی گیاهی",
+              "order": 3,
+              "durationMinutes": 70,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "شیمی مسئله‌محور",
+          "description": "دکترای شیمی و ۱۰ سال تدریس شیمی کنکور؛ مؤلف کتاب «مسئله‌های طلایی شیمی». — حل مسائل استوکیومتری، شیمی آلی مفهومی، سرعت در محاسبات",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — ساختار اتم",
+              "order": 0,
+              "durationMinutes": 65,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — استوکیومتری پایه",
+              "order": 1,
+              "durationMinutes": 78,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — اسید و باز",
+              "order": 2,
+              "durationMinutes": 82,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "فیزیک تجربی",
+          "description": "کارشناسی ارشد فیزیک کاربردی؛ مدرس فیزیک با تمرکز بر تست‌های پرتکرار کنکور تجربی. — فیزیک دهم تا دوازدهم، تکنیک حذف گزینه، مدیریت زمان فیزیک",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — اندازه‌گیری و چگالی",
+              "order": 0,
+              "durationMinutes": 60,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — حرکت‌شناسی",
+              "order": 1,
+              "durationMinutes": 74,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — کار و انرژی",
+              "order": 2,
+              "durationMinutes": 70,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "ریاضی پایهٔ تجربی",
+          "description": "مدرس ریاضی با روش «کمترین وقت، بیشترین درصد»؛ مشاور داوطلبان پزشکی. — مباحث پرتکرار کنکور، حداکثر درصد با انتخاب هوشمند، تست‌های استاندارد",
+          "order": 3,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — تابع و مثلثات",
+              "order": 0,
+              "durationMinutes": 68,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — حد و پیوستگی",
+              "order": 1,
+              "durationMinutes": 72,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-dent",
+      "title": "دورهٔ جامع دندان‌پزشکی",
+      "description": "برنامهٔ فشردهٔ داوطلبان دندان‌پزشکی با محوریت زیست و شیمی، همراه با کارگاه‌های تست‌زنی و شبیه‌سازهای جامع.",
+      "field": "EXP",
+      "categorySlug": "field-exp",
+      "instructorName": "دکتر لیلا احمدی",
+      "teacherName": "دکتر لیلا احمدی",
+      "price": 2450000,
+      "compareAtPrice": 3200000,
+      "durationHours": 280,
+      "featured": false,
+      "sections": [
+        {
+          "title": "زیست‌شناسی فشرده",
+          "description": "مدرس متد زیست ترکیبی با بیش از ۱۴۰۰ ساعت تدریس آنلاین. — جمع‌بندی سه پایه، نقشهٔ ذهنی مفاهیم، تست‌های ترکیبی",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — نقشهٔ راه زیست",
+              "order": 0,
+              "durationMinutes": 55,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — گوارش و تنفس",
+              "order": 1,
+              "durationMinutes": 80,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — دستگاه عصبی",
+              "order": 2,
+              "durationMinutes": 84,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "شیمی آلی و مسائل",
+          "description": "مؤلف کتاب «مسئله‌های طلایی شیمی»؛ مدرس ۱۰ سالهٔ شیمی کنکور. — شیمی آلی کامل، مسائل سرعتی، جمع‌بندی مفاهیم",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — هیدروکربن‌ها",
+              "order": 0,
+              "durationMinutes": 70,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — الکل و اتر",
+              "order": 1,
+              "durationMinutes": 66,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "شبیه‌سازهای جامع",
+          "description": "تیم طراحان آزمون‌های استاندارد رَدِ راه با تحلیل آماری هر آزمون. — ۱۰ آزمون استاندارد، تحلیل ویدیویی هر آزمون، کارنامهٔ تراز",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "تحلیل آزمون جامع ۱",
+              "order": 0,
+              "durationMinutes": 90,
+              "isFreePreview": false
+            },
+            {
+              "title": "تحلیل آزمون جامع ۲",
+              "order": 1,
+              "durationMinutes": 95,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-pharm",
+      "title": "دورهٔ جامع داروسازی",
+      "description": "مسیر کامل داوطلبان داروسازی با تمرکز بر شیمی و زیست، به‌همراه معرفی صنعت دارو و چشم‌انداز شغلی.",
+      "field": "EXP",
+      "categorySlug": "field-exp",
+      "instructorName": "دکتر شهرام توکلی",
+      "teacherName": "دکتر شهرام توکلی",
+      "price": 2190000,
+      "compareAtPrice": 2800000,
+      "durationHours": 260,
+      "featured": false,
+      "sections": [
+        {
+          "title": "شیمی پیشرفته",
+          "description": "مدرس شیمی با رویکرد صنعتی و کاربردی. — شیمی دهم تا دوازدهم، مسائل پیشرفته، آمادگی داروسازی",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — سینتیک شیمیایی",
+              "order": 0,
+              "durationMinutes": 72,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — تعادل‌ها",
+              "order": 1,
+              "durationMinutes": 78,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "زیست‌شناسی",
+          "description": "مدرس متد زیست ترکیبی. — مفاهیم پایهٔ پزشکی، بافت و اندام، تست ترکیبی",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — بافت‌شناسی",
+              "order": 0,
+              "durationMinutes": 66,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — ایمنی‌شناسی",
+              "order": 1,
+              "durationMinutes": 74,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "ریاضی و فیزیک هدفمند",
+          "description": "مدرس فیزیک و ریاضی تجربی. — مباحث پرتکرار، درصد تضمینی، مدیریت آزمون",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — مباحث منتخب",
+              "order": 0,
+              "durationMinutes": 62,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-cs",
+      "title": "دورهٔ جامع مهندسی کامپیوتر",
+      "description": "ریاضیات قوی، فیزیک مسلط و اولین قدم‌های برنامه‌نویسی؛ همهٔ آنچه برای صندلی مهندسی کامپیوتر لازم داری.",
+      "field": "MATH",
+      "categorySlug": "field-math",
+      "instructorName": "مهندس سارا محمدی",
+      "teacherName": "مهندس سارا محمدی",
+      "price": 1980000,
+      "compareAtPrice": 2600000,
+      "durationHours": 240,
+      "featured": true,
+      "sections": [
+        {
+          "title": "ریاضیات مهندسی",
+          "description": "مدرس حسابان و گسسته با روش‌های کوتاه‌کنندهٔ مسیر حل. — حسابان کامل، هندسهٔ تحلیلی، گسستهٔ کاربردی",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — مشتق و کاربردها",
+              "order": 0,
+              "durationMinutes": 76,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — انتگرال",
+              "order": 1,
+              "durationMinutes": 82,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — گراف و ترکیبیات",
+              "order": 2,
+              "durationMinutes": 70,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "فیزیک مکانیک و الکتریسیته",
+          "description": "مدرس فیزیک با تمرکز بر تست‌های پرتکرار ریاضی. — مکانیک کلاسیک، الکتریسیتهٔ ساکن و جاری، تحلیل مدار ساده",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — دینامیک",
+              "order": 0,
+              "durationMinutes": 74,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — مدارهای الکتریکی",
+              "order": 1,
+              "durationMinutes": 69,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "برنامه‌نویسی از صفر",
+          "description": "توسعه‌دهندهٔ ارشد با ۸ سال تجربهٔ صنعت نرم‌افزار. — پایتون از پایه، تفکر الگوریتمی، پروژهٔ پایانی",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — شروع با پایتون",
+              "order": 0,
+              "durationMinutes": 58,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — حلقه‌ها و توابع",
+              "order": 1,
+              "durationMinutes": 64,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — ساختمان داده",
+              "order": 2,
+              "durationMinutes": 72,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-ee",
+      "title": "دورهٔ جامع مهندسی برق",
+      "description": "ریاضیات و فیزیک در سطح مهندسی‌های تراز اول، با کارگاه‌های تست‌زنی اختصاصی داوطلبان برق.",
+      "field": "MATH",
+      "categorySlug": "field-math",
+      "instructorName": "مهندس کیانوش شریفی",
+      "teacherName": "مهندس کیانوش شریفی",
+      "price": 1850000,
+      "compareAtPrice": 2400000,
+      "durationHours": 220,
+      "featured": false,
+      "sections": [
+        {
+          "title": "ریاضیات پیشرفته",
+          "description": "مدرس ریاضیات با تمرکز بر مباحث مهندسی. — حسابان ۱ و ۲، معادلات ساده، جبر خطی پایه",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — دنباله و سری",
+              "order": 0,
+              "durationMinutes": 68,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — ماتریس‌ها",
+              "order": 1,
+              "durationMinutes": 71,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "فیزیک تخصصی",
+          "description": "مدرس فیزیک با سابقهٔ ۱۰ ساله. — مغناطیس و القا، نوسان و موج، فیزیک مدرن",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — میدان مغناطیسی",
+              "order": 0,
+              "durationMinutes": 75,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — نوسان‌ها",
+              "order": 1,
+              "durationMinutes": 66,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "شیمی و عمومی‌ها",
+          "description": "تیم مدرسین عمومی رَدِ راه. — شیمی هدفمند، عمومی‌های ترازساز",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — مرور شیمی",
+              "order": 0,
+              "durationMinutes": 60,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-arch",
+      "title": "دورهٔ جامع معماری",
+      "description": "ترکیب ریاضیات، فیزیک و هنر؛ آمادگی کنکور به‌همراه آشنایی با مهارت‌های آتلیه‌ای از روز اول.",
+      "field": "MATH",
+      "categorySlug": "field-math",
+      "instructorName": "مهندس نگار فرزانه",
+      "teacherName": "مهندس نگار فرزانه",
+      "price": 1750000,
+      "compareAtPrice": 2200000,
+      "durationHours": 200,
+      "featured": false,
+      "sections": [
+        {
+          "title": "ریاضیات و هندسه",
+          "description": "مدرس هندسه با نگاه معمارانه. — هندسهٔ ترسیمی، ریاضیات کاربردی",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — هندسهٔ فضا",
+              "order": 0,
+              "durationMinutes": 63,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — تناسبات",
+              "order": 1,
+              "durationMinutes": 58,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "فیزیک ساختمان",
+          "description": "مدرس فیزیک کنکور. — استاتیک ساده، فیزیک نور و گرما",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — تعادل نیروها",
+              "order": 0,
+              "durationMinutes": 60,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "مبانی هنرهای تجسمی",
+          "description": "طراح و مدرس مبانی طراحی. — ترکیب‌بندی، رنگ‌شناسی، اسکیس پایه",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — خط و سطح",
+              "order": 0,
+              "durationMinutes": 52,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-law",
+      "title": "دورهٔ جامع حقوق",
+      "description": "ادبیات، عربی و فنون در سطح رتبه‌های برتر؛ با متد «درصد طلایی» دکتر رستگار برای داوطلبان حقوق.",
+      "field": "HUM",
+      "categorySlug": "field-hum",
+      "instructorName": "دکتر نیما رستگار",
+      "teacherName": "دکتر نیما رستگار",
+      "price": 1690000,
+      "compareAtPrice": 2200000,
+      "durationHours": 210,
+      "featured": true,
+      "sections": [
+        {
+          "title": "ادبیات فارسی تخصصی",
+          "description": "مدرس ادبیات با متد درصد طلایی. — قرابت معنایی، آرایه‌ها و دستور، تاریخ ادبیات",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — قرابت معنایی",
+              "order": 0,
+              "durationMinutes": 58,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — آرایه‌های ادبی",
+              "order": 1,
+              "durationMinutes": 62,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۳ — دستور زبان",
+              "order": 2,
+              "durationMinutes": 66,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "عربی کنکور",
+          "description": "مدرس عربی با ۱۲ سال سابقه و مؤلف جزوهٔ «عربی در ۳۰ جلسه». — ترجمه و تعریب، قواعد کاربردی، درک مطلب",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — فعل ماضی و مضارع",
+              "order": 0,
+              "durationMinutes": 55,
+              "isFreePreview": false
+            },
+            {
+              "title": "جلسهٔ ۲ — مشتقات",
+              "order": 1,
+              "durationMinutes": 60,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "علوم و فنون ادبی",
+          "description": "مدرس فنون با تمرکز بر عروض و قافیه. — عروض و وزن، قافیه و ردیف، سبک‌شناسی",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — وزن شعر",
+              "order": 0,
+              "durationMinutes": 50,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "c-psy",
+      "title": "دورهٔ جامع روان‌شناسی",
+      "description": "دروس اختصاصی انسانی برای داوطلبان روان‌شناسی؛ از ادبیات تا ریاضی و آمار، با نگاهی به مسیر بالینی.",
+      "field": "HUM",
+      "categorySlug": "field-hum",
+      "instructorName": "دکتر الهه کاظمی",
+      "teacherName": "دکتر الهه کاظمی",
+      "price": 1590000,
+      "compareAtPrice": 2100000,
+      "durationHours": 190,
+      "featured": false,
+      "sections": [
+        {
+          "title": "ادبیات و فنون",
+          "description": "مدرس ادبیات با تمرکز بر داوطلبان علوم انسانی. — قرابت و درک مطلب، فنون ادبی، تاریخ ادبیات",
+          "order": 0,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — درک مطلب",
+              "order": 0,
+              "durationMinutes": 54,
+              "isFreePreview": true
+            },
+            {
+              "title": "جلسهٔ ۲ — فنون",
+              "order": 1,
+              "durationMinutes": 60,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "عربی و دینی",
+          "description": "مدرس عربی و معارف. — عربی پایه، دینی مفهومی",
+          "order": 1,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — قواعد پایه",
+              "order": 0,
+              "durationMinutes": 52,
+              "isFreePreview": false
+            }
+          ]
+        },
+        {
+          "title": "ریاضی و آمار",
+          "description": "مدرس ریاضی و آمار انسانی. — آمار توصیفی، احتمال، درصد مطمئن",
+          "order": 2,
+          "lessons": [
+            {
+              "title": "جلسهٔ ۱ — آمار توصیفی",
+              "order": 0,
+              "durationMinutes": 57,
+              "isFreePreview": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
