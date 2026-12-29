@@ -5,12 +5,38 @@ import {
   TICKER_MAJORS, fa, jDate, money, seminarStatus, type FieldId,
 } from "../lib/data";
 import { useAsync } from "../lib/hooks";
+import { cmsApi, type ApiBanner } from "../lib/cms";
 import { platform } from "../lib/platform";
 import { useStore } from "../lib/store";
 import {
   Avatar, CountUp, FieldTag, IcArrow, IcCalendar, IcCap, IcChev, IcClock, IcHeadset,
   IcPlay, IcSpark, IcTarget, IcUsers, Reveal, SectionHead, Stars, StatusBadge,
 } from "../lib/ui";
+
+/* ---------- نوار اطلاع‌رسانی از CMS (فاز ۱۳) ---------- */
+function HomeBannerStrip() {
+  const state = useAsync(() => cmsApi.banners("HOME_STRIP"), []);
+  const banners: ApiBanner[] = state.data?.items ?? [];
+  if (banners.length === 0) return null;
+  const banner = banners[0];
+  return (
+    <div className="relative overflow-hidden border-y border-saff/25 bg-gradient-to-l from-pine/70 to-ink2">
+      <div className="pointer-events-none absolute -left-16 -top-16 h-40 w-40 rounded-full bg-saff/10 blur-2xl" />
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <p className="flex items-center gap-2.5 text-sm font-bold text-slate-200">
+          <span className="live-dot inline-block h-2 w-2 rounded-full bg-saff" />
+          {banner.title}
+          {banner.subtitle && <span className="hidden font-normal text-slate-400 sm:inline">— {banner.subtitle}</span>}
+        </p>
+        {banner.linkUrl && (
+          <Link to={banner.linkUrl} className="btn-saff !px-4 !py-1.5 text-xs">
+            {banner.buttonLabel ?? "مشاهده"} <IcArrow className="h-4 w-4" />
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /* ---------- شمارش معکوس ---------- */
 function useNow(interval = 1000) {
@@ -139,6 +165,9 @@ export default function Home() {
           </Reveal>
         </div>
       </section>
+
+      {/* ====== نوار اطلاع‌رسانی (از CMS) ====== */}
+      <HomeBannerStrip />
 
       {/* ====== نوار متحرک رشته‌ها ====== */}
       <section className="border-y border-slate-800 bg-ink2/70 py-4" dir="ltr">

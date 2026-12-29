@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useStore, type User } from "../../lib/store";
-import { IcBook, IcChart, IcFilm, IcHeadset, IcLock, IcMail, IcMic, IcOut, IcSend, IcShield, IcUsers, IcWallet } from "../../lib/ui";
+import { IcBook, IcCard, IcChart, IcEdit, IcFilm, IcHeadset, IcLock, IcMail, IcMic, IcOut, IcSend, IcShield, IcUsers, IcWallet } from "../../lib/ui";
 import { ROLE_FA } from "./shared";
 
 type Tab = {
@@ -23,6 +23,9 @@ const TABS: Tab[] = [
   { to: "/admin/seminars", label: "سمینارها", icon: <IcMic className="h-4.5 w-4.5" />, min: "ADMIN", match: "seminars" },
   { to: "/admin/enrollments", label: "ثبت‌نام‌ها", icon: <IcUsers className="h-4.5 w-4.5" />, min: "ADMIN", match: "enrollments" },
   { to: "/admin/content", label: "مقالات و فایل‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "EDITOR", match: "content" },
+  { to: "/admin/cms", label: "محتوای سایت", icon: <IcEdit className="h-4.5 w-4.5" />, min: "ADMIN", match: "cms" },
+  { to: "/admin/discounts", label: "تخفیف‌ها", icon: <IcCard className="h-4.5 w-4.5" />, min: "ADMIN", match: "discounts" },
+  { to: "/admin/reports", label: "گزارش‌ها", icon: <IcChart className="h-4.5 w-4.5" />, min: "ADMIN", match: "reports" },
   { to: "/admin/payments", label: "سفارش‌ها و پرداخت‌ها", icon: <IcWallet className="h-4.5 w-4.5" />, min: "ADMIN", match: "payments" },
   { to: "/admin/licenses", label: "لایسنس‌های ویدیو", icon: <IcFilm className="h-4.5 w-4.5" />, min: "ADMIN", match: "licenses" },
   { to: "/admin/requests", label: "پیام‌ها و درخواست‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "ADMIN", match: "requests" },

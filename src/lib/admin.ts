@@ -508,6 +508,61 @@ export interface ApiAdminSeminarRegistration {
   user: { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null };
 }
 
+/* ------------------------------ CMS & reports ------------------------------ */
+
+export interface ApiAdminCmsPage {
+  id: string;
+  slug: string;
+  title: string;
+  blocks: unknown[];
+  seoTitle: string | null;
+  seoDescription: string | null;
+  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiAdminBanner {
+  id: string;
+  position: "HOME_HERO" | "HOME_STRIP";
+  title: string;
+  subtitle: string | null;
+  imageUrl: string | null;
+  linkUrl: string | null;
+  buttonLabel: string | null;
+  order: number;
+  isActive: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+}
+
+export interface ApiAdminDiscount {
+  id: string;
+  code: string;
+  type: "PERCENT" | "FIXED";
+  value: number;
+  minAmount: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ApiReports {
+  generatedAt: string;
+  revenueMonthly: Array<{ month: string; revenue: number; orders: number; refunds: number }>;
+  topCourses: Array<{ courseId: string; title: string; sales: number; revenue: number }>;
+  salesByKind: Array<{ kind: string; count: number; revenue: number }>;
+  studentsMonthly: Array<{ month: string; students: number }>;
+  seminars: { upcoming: number; registered: number; revenue: number };
+  consultations: { upcoming: number; completed: number; revenue: number };
+  discounts: Array<{ code: string; usedCount: number; maxUses: number; revenueImpact: number }>;
+}
+
 /* ------------------------------ helpers ------------------------------ */
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -719,6 +774,55 @@ export const admin = {
     request<Paged<ApiAdminSeminarRegistration>>(`/admin/seminars/${encodeURIComponent(seminarId)}/registrations${qs(params)}`),
   setRegistrationStatus: (id: string, status: string) =>
     request<ApiAdminSeminarRegistration>(`/admin/seminar-registrations/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } }),
+
+  /* ------------------------------ CMS ------------------------------ */
+  cmsPages: (params: { status?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminCmsPage>>(`/admin/cms/pages${qs(params)}`),
+  createCmsPage: (body: {
+    title: string; slug: string; blocks: unknown[];
+    seoTitle?: string; seoDescription?: string; status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  }) => request<ApiAdminCmsPage>("/admin/cms/pages", { method: "POST", body }),
+  updateCmsPage: (id: string, body: Partial<{
+    title: string; slug: string; blocks: unknown[];
+    seoTitle: string | null; seoDescription: string | null; status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  }>) => request<ApiAdminCmsPage>(`/admin/cms/pages/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  publishCmsPage: (id: string) =>
+    request<ApiAdminCmsPage>(`/admin/cms/pages/${encodeURIComponent(id)}/publish`, { method: "POST" }),
+  archiveCmsPage: (id: string) =>
+    request<ApiAdminCmsPage>(`/admin/cms/pages/${encodeURIComponent(id)}/archive`, { method: "POST" }),
+  deleteCmsPage: (id: string) =>
+    request<{ ok: true }>(`/admin/cms/pages/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  banners: (params: { position?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminBanner>>(`/admin/banners${qs(params)}`),
+  createBanner: (body: {
+    position: "HOME_HERO" | "HOME_STRIP"; title: string; subtitle?: string;
+    imageUrl?: string; linkUrl?: string; buttonLabel?: string; order?: number;
+    isActive?: boolean; startsAt?: string; endsAt?: string;
+  }) => request<ApiAdminBanner>("/admin/banners", { method: "POST", body }),
+  updateBanner: (id: string, body: Partial<{
+    position: "HOME_HERO" | "HOME_STRIP"; title: string; subtitle: string | null;
+    imageUrl: string | null; linkUrl: string | null; buttonLabel: string | null;
+    order: number; isActive: boolean; startsAt: string | null; endsAt: string | null;
+  }>) => request<ApiAdminBanner>(`/admin/banners/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  deleteBanner: (id: string) =>
+    request<{ ok: true }>(`/admin/banners/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  discounts: (params: { page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminDiscount>>(`/admin/discounts${qs(params)}`),
+  createDiscount: (body: {
+    code: string; type: "PERCENT" | "FIXED"; value: number;
+    minAmount?: number; maxUses?: number; expiresAt?: string; isActive?: boolean; note?: string;
+  }) => request<ApiAdminDiscount>("/admin/discounts", { method: "POST", body }),
+  updateDiscount: (id: string, body: Partial<{
+    code: string; type: "PERCENT" | "FIXED"; value: number;
+    minAmount: number; maxUses: number; expiresAt: string | null; isActive: boolean; note: string | null;
+  }>) => request<ApiAdminDiscount>(`/admin/discounts/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  deleteDiscount: (id: string) =>
+    request<{ ok: true }>(`/admin/discounts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  /* ------------------------------ reports ------------------------------ */
+  reports: () => request<ApiReports>("/admin/reports"),
 
   /* ------------------------------ video ------------------------------ */
   spotplayerStatus: () => request<ApiSpotplayerStatus>("/admin/spotplayer/status"),

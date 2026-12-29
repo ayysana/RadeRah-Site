@@ -15,6 +15,7 @@ const Files = lazy(() => import("./pages/Files"));
 const Articles = lazy(() => import("./pages/Articles"));
 const ArticleDetail = lazy(() => import("./pages/ArticleDetail"));
 const Contact = lazy(() => import("./pages/Contact"));
+const CmsPageView = lazy(() => import("./pages/CmsPageView"));
 const Login = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Signup })));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -30,6 +31,9 @@ const AdminEnrollments = lazy(() => import("./pages/admin/Enrollments"));
 const AdminConsultations = lazy(() => import("./pages/admin/Consultations"));
 const AdminSeminars = lazy(() => import("./pages/admin/Seminars"));
 const AdminContent = lazy(() => import("./pages/admin/Content"));
+const AdminCms = lazy(() => import("./pages/admin/Cms"));
+const AdminDiscounts = lazy(() => import("./pages/admin/Discounts"));
+const AdminReports = lazy(() => import("./pages/admin/Reports"));
 const AdminPayments = lazy(() => import("./pages/admin/Payments"));
 const AdminLicenses = lazy(() => import("./pages/admin/Licenses"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
@@ -106,6 +110,7 @@ export default function App() {
                 </RequireAuth>
               }
             />
+            <Route path="/p/:slug" element={<CmsPageView />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
@@ -134,6 +139,9 @@ export default function App() {
               <Route path="seminars" element={<AdminSeminars />} />
               <Route path="enrollments" element={<AdminEnrollments />} />
               <Route path="content" element={<AdminContent />} />
+              <Route path="cms" element={<AdminCms />} />
+              <Route path="discounts" element={<AdminDiscounts />} />
+              <Route path="reports" element={<AdminReports />} />
               <Route path="payments" element={<AdminPayments />} />
               <Route path="licenses" element={<AdminLicenses />} />
               <Route path="audit" element={<AdminAuditLogs />} />

@@ -27,6 +27,11 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingOrder, setPendingOrder] = useState<ApiOrder | null>(null);
+  // کد تخفیف (فاز ۱۳): فقط پیش‌نمایشِ سمت سرور؛ اعمال نهایی در سفارش است.
+  const [discountInput, setDiscountInput] = useState("");
+  const [discountChecking, setDiscountChecking] = useState(false);
+  const [discountPreview, setDiscountPreview] = useState<{ code: string; discount: number } | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
 
   const courseState = useAsync(() => platform.course(slug), [slug]);
   const statusState = useAsync(() => paymentsApi.status(), []);
@@ -103,6 +108,7 @@ export default function Checkout() {
       if (!order) {
         order = await paymentsApi.createOrder([course.id], {
           idempotencyKey: newIdempotencyKey("order"),
+          discountCode: discountPreview?.code,
         });
       }
       const init = await paymentsApi.payOrder(order.id, newIdempotencyKey("pay"));
@@ -116,6 +122,31 @@ export default function Checkout() {
       setBusy(false);
     }
   };
+
+  const applyDiscount = async () => {
+    const code = discountInput.trim();
+    if (!code) return;
+    setDiscountChecking(true);
+    setDiscountError(null);
+    try {
+      const preview = await paymentsApi.checkDiscount(code, course?.price ?? 0);
+      setDiscountPreview({ code: preview.code, discount: preview.discount });
+      toast(`کد «${preview.code}» اعمال شد.`);
+    } catch (e) {
+      setDiscountPreview(null);
+      setDiscountError(e instanceof Error ? e.message : "کد تخفیف معتبر نیست.");
+    } finally {
+      setDiscountChecking(false);
+    }
+  };
+
+  const clearDiscount = () => {
+    setDiscountInput("");
+    setDiscountPreview(null);
+    setDiscountError(null);
+  };
+
+  const payableTotal = Math.max((course?.price ?? 0) - (discountPreview?.discount ?? 0), 0);
 
   return (
     <section className="dotgrid min-h-screen pb-24 pt-28">
@@ -165,15 +196,61 @@ export default function Checkout() {
                 <dt>جمع دوره‌ها</dt>
                 <dd>{money(course.price)}</dd>
               </div>
-              <div className="flex items-center justify-between text-slate-400">
-                <dt>تخفیف</dt>
-                <dd>{course.compareAtPrice && course.compareAtPrice > course.price ? money(course.compareAtPrice - course.price) : "—"}</dd>
-              </div>
+              {course.compareAtPrice && course.compareAtPrice > course.price && (
+                <div className="flex items-center justify-between text-slate-400">
+                  <dt>تخفیف دوره</dt>
+                  <dd className="text-turq">{money(course.compareAtPrice - course.price)}</dd>
+                </div>
+              )}
+              {discountPreview && (
+                <div className="flex items-center justify-between text-slate-400">
+                  <dt className="flex items-center gap-2">
+                    کد تخفیف <span className="rounded bg-turq/12 px-1.5 py-0.5 font-black text-turq" dir="ltr">{discountPreview.code}</span>
+                  </dt>
+                  <dd className="text-turq">−{money(discountPreview.discount)}</dd>
+                </div>
+              )}
               <div className="flex items-center justify-between border-t border-slate-800 pt-3 font-black text-slate-100">
                 <dt>مبلغ قابل پرداخت</dt>
-                <dd className="font-display text-2xl text-saff">{money(course.price)}</dd>
+                <dd className="font-display text-2xl text-saff">{money(payableTotal)}</dd>
               </div>
             </dl>
+
+            {/* کد تخفیف */}
+            <div className="mt-4 rounded-xl border border-slate-800 bg-ink p-3.5">
+              {discountPreview ? (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-2 font-black text-turq">
+                    <IcCheck className="h-4 w-4" /> کد تخفیف اعمال شد
+                  </span>
+                  <button onClick={clearDiscount} className="cursor-pointer font-black text-coral hover:underline">حذف کد</button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <input
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => { if (e.key === "Enter") applyDiscount(); }}
+                    placeholder="کد تخفیف داری؟"
+                    className="inp flex-1 !py-2 text-sm"
+                    dir="ltr"
+                  />
+                  <button
+                    onClick={applyDiscount}
+                    disabled={discountChecking || discountInput.trim().length === 0}
+                    className="btn-ghost !py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {discountChecking ? "بررسی…" : "اعمال"}
+                  </button>
+                </div>
+              )}
+              {discountError && (
+                <p className="mt-2 text-xs text-coral">{discountError}</p>
+              )}
+              <p className="mt-2 text-[11px] leading-5 text-slate-600">
+                اعمال نهایی کد هنگام ساخت سفارش سمت سرور بررسی می‌شود؛ پیش‌نمایش اینجا فقط محاسبه است.
+              </p>
+            </div>
 
             <ul className="mt-6 space-y-2.5 border-t border-slate-800 pt-5 text-sm text-slate-300">
               <li className="flex items-center gap-2.5"><IcShield className="h-4 w-4 text-turq" />پرداخت از طریق درگاه بانکی معتبر ایرانی</li>
