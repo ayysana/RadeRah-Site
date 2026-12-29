@@ -1,0 +1,12 @@
+# Keep build contexts small and free of local state.
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+**/.env.production.example
+.git
+*.bundle
+*.log
+apps/api/src/generated

@@ -24,3 +24,7 @@ process.env.PAYMENT_GATEWAY = 'mock';
 process.env.SMS_PROVIDER = 'console';
 process.env.EMAIL_PROVIDER = 'console';
 process.env.NOTIFICATION_WORKER = 'false';
+// The e2e PostgreSQL has no TLS; production defaults to "require".
+process.env.DATABASE_SSL = 'disable';
+// The coarse per-IP limiter is exercised in rate-limit.e2e-spec.ts with its own low limits.
+process.env.RATE_LIMIT_ENABLED = 'false';

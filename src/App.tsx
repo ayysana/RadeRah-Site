@@ -1,32 +1,48 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import { StoreProvider, useStore } from "./lib/store";
-import Home from "./pages/Home";
-import Konkur from "./pages/Konkur";
-import { SeminarDetail, Seminars } from "./pages/Seminars";
-import { CourseDetail, Courses } from "./pages/Courses";
-import Learn from "./pages/Learn";
-import Files from "./pages/Files";
-import Articles from "./pages/Articles";
-import ArticleDetail from "./pages/ArticleDetail";
-import Contact from "./pages/Contact";
-import { Login, Signup } from "./pages/Auth";
-import Dashboard from "./pages/Dashboard";
-import AdminShell, { AdminIndex } from "./pages/admin/AdminShell";
-import AdminOverview from "./pages/admin/Overview";
-import AdminStudents from "./pages/admin/Students";
-import AdminStaff from "./pages/admin/Staff";
-import AdminCourses from "./pages/admin/Courses";
-import AdminEnrollments from "./pages/admin/Enrollments";
-import AdminContent from "./pages/admin/Content";
-import AdminPayments from "./pages/admin/Payments";
-import AdminLicenses from "./pages/admin/Licenses";
-import AdminAuditLogs from "./pages/admin/AuditLogs";
-import AdminSettings from "./pages/admin/Settings";
-import AdminNotifications from "./pages/admin/Notifications";
-import Checkout from "./pages/Checkout";
-import PaymentResult from "./pages/PaymentResult";
+
+/* صفحات با تقسیم کد (lazy) بارگذاری می‌شوند تا بستهٔ اولیهٔ سایت کوچک بماند */
+const Home = lazy(() => import("./pages/Home"));
+const Konkur = lazy(() => import("./pages/Konkur"));
+const Seminars = lazy(() => import("./pages/Seminars").then((m) => ({ default: m.Seminars })));
+const SeminarDetail = lazy(() => import("./pages/Seminars").then((m) => ({ default: m.SeminarDetail })));
+const Courses = lazy(() => import("./pages/Courses").then((m) => ({ default: m.Courses })));
+const CourseDetail = lazy(() => import("./pages/Courses").then((m) => ({ default: m.CourseDetail })));
+const Learn = lazy(() => import("./pages/Learn"));
+const Files = lazy(() => import("./pages/Files"));
+const Articles = lazy(() => import("./pages/Articles"));
+const ArticleDetail = lazy(() => import("./pages/ArticleDetail"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Login = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Login })));
+const Signup = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Signup })));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Checkout = lazy(() => import("./pages/Checkout"));
+const PaymentResult = lazy(() => import("./pages/PaymentResult"));
+const AdminShell = lazy(() => import("./pages/admin/AdminShell").then((m) => ({ default: m.default })));
+const AdminIndex = lazy(() => import("./pages/admin/AdminShell").then((m) => ({ default: m.AdminIndex })));
+const AdminOverview = lazy(() => import("./pages/admin/Overview"));
+const AdminStudents = lazy(() => import("./pages/admin/Students"));
+const AdminStaff = lazy(() => import("./pages/admin/Staff"));
+const AdminCourses = lazy(() => import("./pages/admin/Courses"));
+const AdminEnrollments = lazy(() => import("./pages/admin/Enrollments"));
+const AdminContent = lazy(() => import("./pages/admin/Content"));
+const AdminPayments = lazy(() => import("./pages/admin/Payments"));
+const AdminLicenses = lazy(() => import("./pages/admin/Licenses"));
+const AdminAuditLogs = lazy(() => import("./pages/admin/AuditLogs"));
+const AdminSettings = lazy(() => import("./pages/admin/Settings"));
+const AdminNotifications = lazy(() => import("./pages/admin/Notifications"));
+
+/** حالت بارگذاری مسیرها */
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
+      <span className="inline-block h-10 w-10 animate-spin rounded-full border-4 border-slate-700 border-t-turq" />
+      <p className="text-sm font-bold text-slate-400">در حال بارگذاری…</p>
+    </div>
+  );
+}
 
 /** صفحهٔ محافظت‌شده: تا روشن‌شدن نشست صبر کن، مهمان را به ورود بفرست. */
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
@@ -51,6 +67,7 @@ export default function App() {
     <StoreProvider>
       <HashRouter>
         <Layout>
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/konkur" element={<Konkur />} />
@@ -120,6 +137,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </Layout>
       </HashRouter>
     </StoreProvider>

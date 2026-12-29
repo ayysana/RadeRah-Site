@@ -2,7 +2,11 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { EnvironmentVariables } from '../config/env.validation.js';
+import {
+  DatabaseSslMode,
+  EnvironmentVariables,
+} from '../config/env.validation.js';
+import { readFileSync } from 'node:fs';
 
 /**
  * Prisma access layer.
@@ -25,6 +29,7 @@ export class PrismaService
     super({
       adapter: new PrismaPg({
         connectionString: config.get('DATABASE_URL', { infer: true }),
+        ssl: resolveDatabaseSsl(config),
       }),
       log: ['warn', 'error'],
     });
@@ -39,4 +44,23 @@ export class PrismaService
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }
+}
+
+/**
+ * TLS settings for the PostgreSQL driver adapter:
+ * - disable     → no TLS
+ * - require     → TLS, server certificate not verified
+ * - verify-full → TLS + CA verification from DATABASE_SSL_CA_FILE
+ */
+export function resolveDatabaseSsl(
+  config: ConfigService<EnvironmentVariables, true>,
+): boolean | { rejectUnauthorized: boolean; ca?: string } {
+  const mode = config.get('DATABASE_SSL', { infer: true });
+  if (mode === DatabaseSslMode.Disable) return false;
+  if (mode === DatabaseSslMode.VerifyFull) {
+    const caFile = config.get('DATABASE_SSL_CA_FILE', { infer: true });
+    if (!caFile) throw new Error('DATABASE_SSL_CA_FILE is required for verify-full');
+    return { rejectUnauthorized: true, ca: readFileSync(caFile, 'utf8') };
+  }
+  return { rejectUnauthorized: false };
 }

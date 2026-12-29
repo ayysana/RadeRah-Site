@@ -8,6 +8,10 @@ build/
 .env
 .env.*
 !.env.example
+!.env.production.example
+# Host backups / dumps
+backups/
+*.dump
 
 # Prisma generated client (regenerate with: pnpm db:generate)
 apps/api/src/generated/

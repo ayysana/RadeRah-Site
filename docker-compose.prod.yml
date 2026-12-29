@@ -1,0 +1,131 @@
+# RadeRah — production stack.
+#
+#   cp .env.production.example .env.production   # fill in real secrets
+#   cp apps/api/.env.production.example apps/api/.env.production
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Services: PostgreSQL (private, no published port), the API (runs migrations
+# at start), the website (nginx, publishes ${WEB_PORT:-8080}), and a backup
+# sidecar that dumps the database on a schedule. TLS is terminated in front of
+# `web` — see docs/deployment.md.
+
+name: raderah
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env.production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env.production}
+    # No ports: reachable only from the api/backup containers on this network.
+    expose: ["5432"]
+    volumes:
+      - raderah_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+    networks: [internal]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - apps/api/.env.production
+    environment:
+      # Database coordinates live in compose (not in the API file) so the
+      # password is defined once.
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      # The database is on this private network; TLS to it is therefore
+      # disabled explicitly. Use a managed database with verify-full instead
+      # if you move PostgreSQL off the host.
+      DATABASE_SSL: disable
+      DATABASE_ALLOW_INSECURE: "true"
+      TRUST_PROXY: "true"
+      TRUST_PROXY_HOPS: "1"
+      NODE_ENV: production
+    depends_on:
+      db:
+        condition: service_healthy
+    # Not published: only `web` reaches it.
+    expose: ["4000"]
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      <<: *default-logging
+      options:
+        max-size: "10m"
+        max-file: "10"
+    networks: [internal]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    # Bind to loopback by default; the host reverse proxy (TLS) forwards to it.
+    # Set WEB_BIND=0.0.0.0 only if this container terminates TLS itself.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    logging: *default-logging
+    networks: [internal]
+
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_PREFIX: ${BACKUP_PREFIX:-raderah}
+    volumes:
+      - raderah_backups:/backups
+      - ./deploy/backup-loop.sh:/backup-loop.sh:ro
+    entrypoint: ["/bin/sh", "/backup-loop.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging: *default-logging
+    networks: [internal]
+
+volumes:
+  raderah_pgdata:
+  raderah_backups:
+
+networks:
+  internal:
+    driver: bridge

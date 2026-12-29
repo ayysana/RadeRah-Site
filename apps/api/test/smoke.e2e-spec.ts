@@ -78,6 +78,16 @@ describe('Server smoke (real process, real HTTP)', () => {
         // Production rejects the console providers; none is the honest default.
         SMS_PROVIDER: 'none',
         EMAIL_PROVIDER: 'none',
+        // Production rejects local storage; the S3 client is lazy, so dummy
+        // values let the smoke server boot without a real bucket.
+        // The smoke database is the local test instance without TLS; production
+        // refuses DATABASE_SSL=disable unless this is acknowledged explicitly.
+        DATABASE_ALLOW_INSECURE: 'true',
+        STORAGE_DRIVER: 's3',
+        S3_BUCKET: 'raderah-smoke',
+        S3_ACCESS_KEY_ID: 'smoke-key',
+        S3_SECRET_ACCESS_KEY: 'smoke-secret',
+        S3_ENDPOINT: 'http://127.0.0.1:9',
         NOTIFICATION_WORKER: 'false',
         TMPDIR: mkdtempSync(join(tmpdir(), 'raderah-smoke-')),
       },

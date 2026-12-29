@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { AuthenticatedRequest } from '../security/roles.guard.js';
+import { redact } from '../logging/redact.js';
 
 /**
  * Append-only audit trail for security-relevant events. Failures are
@@ -34,7 +35,8 @@ export class AuditService {
           entityId: options.entityId,
           ipAddress: options.request?.ip,
           userAgent: options.request?.headers?.['user-agent'],
-          metadata: (options.metadata ?? undefined) as Prisma.InputJsonValue,
+          // Defensive: no handler can ever persist a credential in the audit trail.
+          metadata: (options.metadata ? redact(options.metadata) : undefined) as Prisma.InputJsonValue | undefined,
         },
       });
     } catch (error) {

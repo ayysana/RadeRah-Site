@@ -69,6 +69,20 @@ export enum SmsProviderName {
   Http = 'http',
 }
 
+export enum DatabaseSslMode {
+  /** No TLS. In production only with DATABASE_ALLOW_INSECURE=true (private network). */
+  Disable = 'disable',
+  /** TLS mandatory; server certificate is not verified. */
+  Require = 'require',
+  /** TLS mandatory + server certificate verified against DATABASE_SSL_CA_FILE. */
+  VerifyFull = 'verify-full',
+}
+
+export enum LogFormat {
+  Text = 'text',
+  Json = 'json',
+}
+
 export enum EmailProviderName {
   None = 'none',
   Console = 'console',
@@ -478,6 +492,76 @@ export class EnvironmentVariables {
   @IsOptional()
   EMAIL_FROM?: string;
 
+  /* ------------------- Phase 8: production hardening ------------------- */
+
+  /** TLS mode for the PostgreSQL connection (see DatabaseSslMode). */
+  @IsEnum(DatabaseSslMode)
+  @IsOptional()
+  DATABASE_SSL: DatabaseSslMode = DatabaseSslMode.Require;
+
+  /** Path to a CA certificate (PEM) used when DATABASE_SSL=verify-full. */
+  @IsString()
+  @IsOptional()
+  DATABASE_SSL_CA_FILE?: string;
+
+  /** Explicitly allows DATABASE_SSL=disable in production (database on a private network). */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  DATABASE_ALLOW_INSECURE: boolean = false;
+
+  /** JSON request body limit (Express syntax, e.g. "1mb"). */
+  @IsString()
+  @Matches(/^\d+(kb|mb)$/i)
+  @IsOptional()
+  BODY_JSON_LIMIT: string = '1mb';
+
+  /**
+   * Trust X-Forwarded-For/X-Forwarded-Proto from the reverse proxy. Must be
+   * enabled behind nginx so client IPs (rate limits, audit log) are right —
+   * and must stay disabled when the API is directly exposed.
+   */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  TRUST_PROXY: boolean = false;
+
+  /** Number of proxy hops in front of the API when TRUST_PROXY=true. */
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  TRUST_PROXY_HOPS: number = 1;
+
+  /** Coarse per-IP rate limiting (OTP endpoints have stricter limits of their own). */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  RATE_LIMIT_ENABLED: boolean = true;
+  @IsInt()
+  @Min(1000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_WINDOW_MS: number = 60_000;
+  @IsInt()
+  @Min(10)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_MAX: number = 300;
+  @IsInt()
+  @Min(5)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_AUTH_MAX: number = 60;
+  @IsInt()
+  @Min(2)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  RATE_LIMIT_UPLOAD_MAX: number = 20;
+
+  /** "json" is the default in production (one object per line). */
+  @IsEnum(LogFormat)
+  @IsOptional()
+  LOG_FORMAT?: LogFormat;
+
   /** Background dispatcher (interval in ms); disable in tests. */
   @Transform(({ value }) => toBoolean(value))
   @IsOptional()
@@ -679,6 +763,29 @@ export function validateEnvironment(
     );
   }
 
+  if (validated.NODE_ENV === NodeEnvironment.Production && validated.STORAGE_DRIVER === StorageDriver.Local) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - STORAGE_DRIVER="local" is not allowed in production (uploads would live on the app container\'s disk). Configure S3_*.',
+    );
+  }
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.DATABASE_SSL === DatabaseSslMode.Disable &&
+    !validated.DATABASE_ALLOW_INSECURE
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - DATABASE_SSL="disable" requires DATABASE_ALLOW_INSECURE=true in production ' +
+        '(only for a database on a private network you control). Prefer "verify-full" for a managed database.',
+    );
+  }
+  if (validated.DATABASE_SSL === DatabaseSslMode.VerifyFull && !(validated.DATABASE_SSL_CA_FILE ?? '').trim()) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - DATABASE_SSL="verify-full" requires DATABASE_SSL_CA_FILE.',
+    );
+  }
   // Notifications: a provider must be fully configured, and the development
   // "console" providers must never run in production (messages would be
   // written to logs instead of being delivered).

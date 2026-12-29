@@ -4,19 +4,40 @@ import { parseCorsOrigins, validateEnvironment } from './env.validation.js';
 
 const APP_SECRET = 'a'.repeat(64);
 const DB = 'postgresql://user:pass@localhost:5432/raderah';
+/** Production rejects local storage — every production fixture needs an S3 block. */
+const S3 = {
+  STORAGE_DRIVER: 's3',
+  S3_BUCKET: 'raderah',
+  S3_ACCESS_KEY_ID: 'key',
+  S3_SECRET_ACCESS_KEY: 'secret',
+};
 
 describe('validateEnvironment', () => {
-  it('accepts a valid configuration and coerces types', () => {
+  it('accepts a valid production configuration and coerces types', () => {
     const result = validateEnvironment({
       NODE_ENV: 'production',
       PORT: '4000',
       APP_SECRET,
       DATABASE_URL: DB,
+      // Production must not keep uploads on the app container's disk.
+      STORAGE_DRIVER: 's3',
+      S3_BUCKET: 'raderah',
+      S3_ACCESS_KEY_ID: 'key',
+      S3_SECRET_ACCESS_KEY: 'secret',
+      RATE_LIMIT_MAX: '150',
     });
 
     expect(result.NODE_ENV).toBe('production');
     expect(result.PORT).toBe(4000);
     expect(result.DATABASE_URL).toBe(DB);
+    expect(result.RATE_LIMIT_MAX).toBe(150);
+    expect(result.DATABASE_SSL).toBe('require');
+  });
+
+  it('refuses local storage in production', () => {
+    expect(() =>
+      validateEnvironment({ NODE_ENV: 'production', APP_SECRET, DATABASE_URL: DB }),
+    ).toThrow(/STORAGE_DRIVER="local"/);
   });
 
   it('applies safe defaults for optional variables', () => {
@@ -93,6 +114,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET: 'too-short',
         DATABASE_URL: DB,
       }),
@@ -111,6 +133,7 @@ describe('validateEnvironment', () => {
   it('rejects the example secret in production', () => {
     expect(() => validateEnvironment({
       NODE_ENV: 'production',
+      ...S3,
       APP_SECRET: 'change-me-generate-with-openssl-rand-hex-32',
       DATABASE_URL: DB,
     })).toThrow(/APP_SECRET/);
@@ -120,6 +143,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         OTP_DELIVERY: 'console',
@@ -189,6 +213,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         CORS_ORIGIN: '*',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -210,6 +235,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         CORS_ORIGIN: ' * ',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -221,6 +247,7 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         CORS_ORIGIN: 'https://raderah.example, * ',
         APP_SECRET,
         DATABASE_URL: DB,
@@ -241,6 +268,7 @@ describe('validateEnvironment', () => {
   it('normalizes CORS_ORIGIN padding and yields the origin list the app uses', () => {
     const result = validateEnvironment({
       NODE_ENV: 'production',
+      ...S3,
       CORS_ORIGIN:
         '  https://raderah.example ,  https://www.raderah.example  ',
       APP_SECRET,
@@ -307,6 +335,7 @@ describe('SpotPlayer configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         SPOTPLAYER_ENABLED: 'true',
@@ -316,6 +345,7 @@ describe('SpotPlayer configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         SPOTPLAYER_ENABLED: 'true',
@@ -425,6 +455,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
@@ -434,6 +465,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
@@ -448,6 +480,7 @@ describe('Payment configuration', () => {
     expect(() =>
       validateEnvironment({
         NODE_ENV: 'production',
+      ...S3,
         APP_SECRET,
         DATABASE_URL: DB,
         PAYMENT_ENABLED: 'true',
