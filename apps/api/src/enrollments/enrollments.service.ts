@@ -8,9 +8,14 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
-import { CourseStatus, EnrollmentStatus } from '../generated/prisma/enums.js';
+import {
+  CourseStatus,
+  EnrollmentStatus,
+  SpotPlayerLicenseStatus,
+} from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { toPublicField } from '../catalog/catalog.service.js';
+import { SpotplayerService } from '../spotplayer/spotplayer.service.js';
 import type {
   AdminCreateEnrollmentDto,
   AdminUpdateEnrollmentDto,
@@ -23,6 +28,7 @@ export class EnrollmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly spotplayer: SpotplayerService,
   ) {}
 
   /**
@@ -337,6 +343,11 @@ export class EnrollmentsService {
           : {}),
       },
     });
+    // Removing access also ends the student's video license, so an
+    // already-issued SpotPlayer key stops working in the native apps.
+    if (enrollment.status !== EnrollmentStatus.ACTIVE) {
+      await this.revokeVideoLicenses(enrollment.userId, enrollment.courseId);
+    }
     await this.audit.record('enrollment.admin_updated', {
       userId: actorId,
       entityType: 'enrollment',
@@ -350,6 +361,7 @@ export class EnrollmentsService {
     const existing = await this.prisma.enrollment.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Enrollment not found.');
     await this.prisma.enrollment.delete({ where: { id } });
+    await this.revokeVideoLicenses(existing.userId, existing.courseId);
     await this.audit.record('enrollment.admin_deleted', {
       userId: actorId,
       entityType: 'enrollment',
@@ -359,6 +371,33 @@ export class EnrollmentsService {
   }
 
   /* ============================== helpers ============================== */
+
+  /**
+   * Ends every ACTIVE video license of one student in one course: the local
+   * rows are revoked first (web-player access stops immediately), then the
+   * SpotPlayer-side revocation runs best-effort and never throws.
+   */
+  private async revokeVideoLicenses(
+    userId: string,
+    courseId: string,
+  ): Promise<void> {
+    const revoked = await this.prisma.spotPlayerLicense.updateMany({
+      where: { userId, courseId, status: SpotPlayerLicenseStatus.ACTIVE },
+      data: {
+        status: SpotPlayerLicenseStatus.REVOKED,
+        revokedAt: new Date(),
+        lastCheckedAt: new Date(),
+      },
+    });
+    if (revoked.count === 0) return;
+    const licenses = await this.prisma.spotPlayerLicense.findMany({
+      where: { userId, courseId, status: SpotPlayerLicenseStatus.REVOKED },
+      select: { id: true },
+    });
+    for (const license of licenses) {
+      await this.spotplayer.revokeRemote(license.id);
+    }
+  }
 
   async requireActiveEnrollment(userId: string, courseId: string) {
     const enrollment = await this.prisma.enrollment.findUnique({

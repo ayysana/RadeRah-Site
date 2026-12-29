@@ -249,6 +249,101 @@ describe('Payments & orders (e2e, real database)', () => {
     expect(await prisma.payment.count({ where: { status: 'VERIFIED' } })).toBe(1);
   });
 
+  it('verifies exactly once when two callbacks for the same payment arrive concurrently', async () => {
+    const order = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set(auth(student))
+      .send({ courseIds: [paidCourseId] })
+      .expect(201);
+    const pay = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${order.body.id}/pay`)
+      .set(auth(student))
+      .set('Idempotency-Key', 'pay-key-race')
+      .expect(200);
+
+    // Gateways retry callbacks and the browser redirect can overlap with the
+    // server-to-server notification: both must be safe at the same time.
+    const [first, second] = await Promise.all([
+      request(app.getHttpServer())
+        .get('/api/v1/payments/callback/mock')
+        .query({ Authority: pay.body.authority, Status: 'OK' }),
+      request(app.getHttpServer())
+        .get('/api/v1/payments/callback/mock')
+        .query({ Authority: pay.body.authority, Status: 'OK' }),
+    ]);
+    expect(first.status).toBe(302);
+    expect(second.status).toBe(302);
+    expect(first.headers.location).toContain('status=success');
+    expect(second.headers.location).toContain('status=success');
+
+    // Exactly one grant, one invoice and one verification audit entry.
+    const payments = await prisma.payment.findMany();
+    expect(payments).toHaveLength(1);
+    expect(payments[0].status).toBe('VERIFIED');
+    expect(await prisma.enrollment.count()).toBe(1);
+    expect(await prisma.invoice.count()).toBe(1);
+    expect(
+      await prisma.auditLog.count({ where: { action: 'payment.verified' } }),
+    ).toBe(1);
+  });
+
+  it('flags a second verified payment on an already-paid order for refund instead of granting twice', async () => {
+    const order = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set(auth(student))
+      .send({ courseIds: [paidCourseId] })
+      .expect(201);
+    const first = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${order.body.id}/pay`)
+      .set(auth(student))
+      .set('Idempotency-Key', 'dup-attempt-1')
+      .expect(200);
+    // A second checkout window creates a second, independent attempt.
+    const second = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${order.body.id}/pay`)
+      .set(auth(student))
+      .set('Idempotency-Key', 'dup-attempt-2')
+      .expect(200);
+    expect(second.body.paymentId).not.toBe(first.body.paymentId);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/payments/callback/mock')
+      .query({ Authority: first.body.authority, Status: 'OK' })
+      .expect(302);
+
+    // The customer also completed the second attempt: real money was taken.
+    const duplicate = await request(app.getHttpServer())
+      .get('/api/v1/payments/callback/mock')
+      .query({ Authority: second.body.authority, Status: 'OK' })
+      .expect(302);
+    expect(duplicate.headers.location).toContain('status=failed');
+    expect(duplicate.headers.location).toContain('reason=duplicate_payment');
+
+    // The transaction is recorded as VERIFIED (never silently canceled)…
+    const duplicateRow = await prisma.payment.findUniqueOrThrow({
+      where: { id: second.body.paymentId },
+    });
+    expect(duplicateRow.status).toBe('VERIFIED');
+    expect(duplicateRow.errorCode).toBe('order_not_payable_needs_refund');
+    // …flagged for an administrator…
+    expect(
+      await prisma.auditLog.count({
+        where: { action: 'payment.duplicate_needs_refund' },
+      }),
+    ).toBe(1);
+    // …and grants nothing twice.
+    expect(await prisma.enrollment.count()).toBe(1);
+    expect(await prisma.invoice.count()).toBe(1);
+
+    // An administrator can refund the duplicate like any verified payment.
+    const refund = await request(app.getHttpServer())
+      .post(`/api/v1/admin/payments/${second.body.paymentId}/refund`)
+      .set(auth(admin))
+      .send({ reason: 'پرداخت تکراری' })
+      .expect(200);
+    expect(refund.body.status).toBe('REFUNDED');
+  });
+
   it('marks the order failed when verification fails and when the user cancels', async () => {
     const order = await request(app.getHttpServer())
       .post('/api/v1/orders')

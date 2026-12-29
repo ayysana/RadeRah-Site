@@ -514,13 +514,10 @@ export class PaymentsService {
         reason: 'already_finalized',
       });
     }
-    if (payment.order.status === OrderStatus.PAID) {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: PaymentStatus.CANCELED, errorMessage: 'order_already_paid' },
-      });
-      return this.buildResultUrl({ status: 'success', order: orderNumber });
-    }
+    // A payment attempt on an order that is already PAID (a second checkout
+    // window) is NOT short-circuited here: the gateway must be asked whether
+    // money was actually taken. A verified duplicate is kept as VERIFIED and
+    // flagged for an administrative refund (see the transaction below).
 
     if (parsed.canceled) {
       await this.failPayment(
@@ -579,15 +576,15 @@ export class PaymentsService {
       select: { firstName: true, lastName: true, phone: true, email: true },
     });
 
-    const paid = await this.prisma.$transaction(async (tx) => {
-      // Re-read inside the transaction so two concurrent callbacks cannot
-      // both grant access or issue duplicate invoices.
-      const fresh = await tx.payment.findUnique({ where: { id: payment.id } });
-      if (!fresh || fresh.status !== PaymentStatus.INITIATED) {
-        return false;
-      }
-      await tx.payment.update({
-        where: { id: payment.id },
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      // Atomic compare-and-set: the UPDATE takes the row lock, so a second
+      // concurrent callback for the same payment blocks and then matches
+      // zero rows once the first caller has committed. Exactly one caller
+      // ever proceeds past this point, so access and invoices are never
+      // granted twice (the previous read-then-write check raced under
+      // READ COMMITTED isolation).
+      const claimed = await tx.payment.updateMany({
+        where: { id: payment.id, status: PaymentStatus.INITIATED },
         data: {
           status: PaymentStatus.VERIFIED,
           refId: result.refId ?? null,
@@ -595,6 +592,40 @@ export class PaymentsService {
           callbackPayload: this.safeCallbackPayload(query),
         },
       });
+      if (claimed.count !== 1) {
+        return 'already_finalized' as const;
+      }
+
+      // The money was really taken, but the order is no longer payable —
+      // it was paid through another attempt (duplicate charge) or was
+      // canceled/expired while the customer was on the gateway page. The
+      // payment stays VERIFIED (it is a real transaction) and is flagged so
+      // an administrator refunds it; nothing is granted for it.
+      const orderNow = await tx.order.findUnique({ where: { id: payment.orderId } });
+      if (!orderNow || orderNow.status !== OrderStatus.PENDING) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { errorCode: 'order_not_payable_needs_refund' },
+        });
+        await tx.auditLog.create({
+          data: {
+            action:
+              orderNow?.status === OrderStatus.PAID
+                ? 'payment.duplicate_needs_refund'
+                : 'payment.orphaned_needs_refund',
+            entityType: 'payment',
+            entityId: payment.id,
+            metadata: {
+              orderId: payment.orderId,
+              amount: payment.amount,
+              gateway: gateway.name,
+              orderStatus: orderNow?.status ?? 'missing',
+            },
+          },
+        });
+        return 'needs_refund' as const;
+      }
+
       await tx.order.update({
         where: { id: payment.orderId },
         data: {
@@ -647,10 +678,18 @@ export class PaymentsService {
         },
         update: {},
       });
-      return true;
+      return 'paid' as const;
     });
 
-    if (paid) {
+    if (outcome === 'needs_refund') {
+      return this.buildResultUrl({
+        status: 'failed',
+        order: orderNumber,
+        reason: 'duplicate_payment',
+      });
+    }
+
+    if (outcome === 'paid') {
       for (const item of payment.order.items) {
         if (item.courseId) {
           await this.safeEnsureLicense(payment.order.userId, item.courseId);
@@ -857,6 +896,14 @@ export class PaymentsService {
       : [];
 
     await this.prisma.$transaction(async (tx) => {
+      // Atomic guard against two concurrent refunds of the same payment.
+      const claimed = await tx.payment.updateMany({
+        where: { id: paymentId, status: PaymentStatus.VERIFIED },
+        data: { status: PaymentStatus.REFUNDED },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('این پرداخت قبلاً بازگشت زده شده است.');
+      }
       await tx.refund.create({
         data: {
           paymentId,
@@ -865,10 +912,6 @@ export class PaymentsService {
           status: RefundStatus.COMPLETED,
           requestedById: actorId,
         },
-      });
-      await tx.payment.update({
-        where: { id: paymentId },
-        data: { status: PaymentStatus.REFUNDED },
       });
       await tx.order.update({
         where: { id: payment.orderId },
@@ -883,6 +926,8 @@ export class PaymentsService {
           },
           data: { status: EnrollmentStatus.REVOKED },
         });
+        // Local video access ends immediately; the SpotPlayer-side
+        // revocation follows below (best effort, retried by admins).
         await tx.spotPlayerLicense.updateMany({
           where: {
             userId: payment.order.userId,
@@ -896,14 +941,10 @@ export class PaymentsService {
 
     // Best-effort revocation on the SpotPlayer side; local access is
     // already revoked above, so a provider outage cannot block the refund.
+    // revokeRemote acts on the already-REVOKED rows (revokeLicense would
+    // short-circuit on them and never call SpotPlayer).
     for (const license of licenses) {
-      try {
-        await this.spotplayer.revokeLicense(license.id, actorId);
-      } catch (error) {
-        this.logger.warn(
-          `SpotPlayer revocation failed for license=${license.id}: ${String(error)}`,
-        );
-      }
+      await this.spotplayer.revokeRemote(license.id);
     }
 
     await this.audit.record('payment.refunded', {

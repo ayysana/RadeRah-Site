@@ -302,10 +302,7 @@ export class SpotplayerService {
 
     if (this.client.isConfigured() && license.spotplayerLicenseId) {
       try {
-        await this.client.updateLicense(license.spotplayerLicenseId, {
-          device: { p0: 0, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
-          data: { limit: { [license.spotplayerCourseId]: '' } },
-        });
+        await this.revokeRemoteLicense(license.spotplayerLicenseId, license.spotplayerCourseId);
       } catch (error) {
         this.logger.error(
           `SpotPlayer revoke failed for license=${id}: ${this.safeError(error)}`,
@@ -331,6 +328,68 @@ export class SpotplayerService {
       metadata: { studentId: license.userId, courseId: license.courseId },
     });
     return this.serializeLicense(updated);
+  }
+
+  /**
+   * SpotPlayer-side revocation for a license that is already REVOKED
+   * locally (refund, enrollment removal). Never throws — a provider
+   * outage must not block the business operation — but records the failure
+   * on the row (`errorMessage`) so administrators can retry it.
+   */
+  async revokeRemote(licenseId: string): Promise<boolean> {
+    const license = await this.prisma.spotPlayerLicense.findUnique({
+      where: { id: licenseId },
+    });
+    if (!license) return false;
+    if (license.status !== SpotPlayerLicenseStatus.REVOKED) {
+      return false;
+    }
+    if (!this.client.isConfigured() || !license.spotplayerLicenseId) {
+      return true; // nothing to revoke remotely
+    }
+    try {
+      await this.revokeRemoteLicense(
+        license.spotplayerLicenseId,
+        license.spotplayerCourseId,
+      );
+      if (license.errorMessage) {
+        await this.prisma.spotPlayerLicense.update({
+          where: { id: license.id },
+          data: { errorMessage: null, lastCheckedAt: new Date() },
+        });
+      }
+      return true;
+    } catch (error) {
+      const message = this.safeError(error);
+      this.logger.warn(
+        `SpotPlayer remote revoke pending for license=${license.id}: ${message}`,
+      );
+      await this.prisma.spotPlayerLicense.update({
+        where: { id: license.id },
+        data: {
+          errorMessage: `remote_revoke_pending: ${message}`.slice(0, 500),
+          lastCheckedAt: new Date(),
+        },
+      });
+      return false;
+    }
+  }
+
+  /**
+   * Zeroes every per-platform device slot on the SpotPlayer license and
+   * clears its content limit, so the key stops working in all SpotPlayer
+   * apps. `p0` (the "all devices" total) is deliberately NOT sent: the
+   * documented range for p0 is 1–99, so 0 would be rejected, whereas
+   * p1–p6 accept 0. Partial updates only touch the fields present.
+   */
+  private async revokeRemoteLicense(
+    spotplayerLicenseId: string,
+    spotplayerCourseId: string,
+  ): Promise<void> {
+    await this.client.updateLicense(spotplayerLicenseId, {
+      device: { p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
+      data: { limit: { [spotplayerCourseId]: '' } },
+    });
   }
 
   async recheckLicense(id: string, actorId: string) {
@@ -484,7 +543,7 @@ export class SpotplayerService {
       const created = await this.client.createLicense({
         test: this.config.get('SPOTPLAYER_TEST_LICENSE', { infer: true }),
         course: [input.spotplayerCourseId],
-        offline: this.config.get('SPOTPLAYER_OFFLINE_SECONDS', { infer: true }),
+        offline: this.config.get('SPOTPLAYER_OFFLINE', { infer: true }),
         name: user.phone ?? user.email ?? user.id,
         payload: input.enrollmentId ?? user.id,
         data: { limit: { [input.spotplayerCourseId]: '0-' } },

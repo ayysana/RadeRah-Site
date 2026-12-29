@@ -81,7 +81,7 @@ Licenses are created with:
 | `SPOTPLAYER_APP_DEVICE_LIMIT` | `0` | App devices (`p1..p5`) |
 | `SPOTPLAYER_LICENSE_DAYS` | `365` | `0` disables expiry |
 | `SPOTPLAYER_TEST_LICENSE` | `false` | Rejected in production |
-| `SPOTPLAYER_OFFLINE_SECONDS` | `0` | Offline window |
+| `SPOTPLAYER_OFFLINE` | `0` | SpotPlayer `offline` value, passed through unchanged (its unit is not documented) |
 | `SPOTPLAYER_WATERMARK_POSITION` | `511` | Bitmask (511 = all positions) |
 | `SPOTPLAYER_WATERMARK_REPOSITION` | `15` | Seconds (1–3600) |
 | `SPOTPLAYER_WATERMARK_MARGIN` | `40` | Pixels (0–1000) |
@@ -109,6 +109,39 @@ placeholder keys in production, and test licenses in production.
 6. Verify the course id with `POST /api/v1/admin/spotplayer/courses/:courseId/verify`.
 7. Ensure the site is served over HTTPS and the server clock is NTP-synced
    (required by SpotPlayer's cookie-sync flow).
+
+## Documented vs. undocumented endpoints
+
+Only these SpotPlayer endpoints are part of the official documentation
+(<https://spotplayer.ir/help/api>) and are used by every critical flow
+(issue, reuse, revoke):
+
+- `POST /license/edit/` — create a license
+- `POST /license/edit/{id}` — edit a license (`name`, `data.limit`, `device`)
+
+`GET /course/edit/{id}`, `GET /course/?p=0` and `GET /license/?p=0` are
+**not documented** by SpotPlayer. They back only the optional administrator
+conveniences *verify course id* and *recheck license*; a failure there is
+reported as an error message and never blocks issuing or revoking a license.
+Treat those two actions as best-effort until confirmed against a real account.
+
+## Revocation semantics
+
+Revoking a license (administrator, refund, or enrollment revocation) sends
+`device: { p1..p6: 0 }` plus an empty content limit. `p0` (the "all devices"
+total) is intentionally omitted because its documented range is 1–99, while
+`p1`–`p6` accept 0. Local access ends immediately even if SpotPlayer is
+unreachable; the row then carries `remote_revoke_pending` in `errorMessage`
+so an administrator can retry it.
+
+## Expiry
+
+SpotPlayer's documented API has no license-expiry field. Expiry is enforced
+by RadeRah: the player endpoint refuses to return the key once `expiresAt`
+has passed and a maintenance job revokes expired licenses at SpotPlayer so
+native apps stop playing too. Until that job runs, a key that was already
+handed to a student remains usable in SpotPlayer's native apps — this is an
+inherent limitation of the provider's API.
 
 ## Cookie sync endpoint
 

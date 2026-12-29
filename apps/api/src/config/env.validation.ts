@@ -233,13 +233,18 @@ export class EnvironmentVariables {
   @IsOptional()
   SPOTPLAYER_TEST_LICENSE: boolean = false;
 
-  /** Offline viewing window in seconds (SpotPlayer `offline`). */
+  /**
+   * SpotPlayer `offline` licence setting, passed through unchanged.
+   * The official API documentation does not state its unit (the example
+   * value is 30), so RadeRah never converts it — operators set exactly the
+   * value they use in the SpotPlayer panel. 0 disables offline viewing.
+   */
   @IsInt()
   @Min(0)
-  @Max(86400)
+  @Max(365)
   @Transform(({ value }) => (value == null ? value : Number(value)))
   @IsOptional()
-  SPOTPLAYER_OFFLINE_SECONDS: number = 0;
+  SPOTPLAYER_OFFLINE: number = 0;
 
   /** Watermark placement flags (bitmask, 511 = all positions). */
   @IsInt()

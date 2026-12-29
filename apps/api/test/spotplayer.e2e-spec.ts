@@ -41,8 +41,11 @@ class FakeSpotplayerClient {
     };
   }
 
-  async updateLicense() {
+  lastUpdatePayload: Record<string, unknown> | null = null;
+
+  async updateLicense(_licenseId: string, payload: Record<string, unknown>) {
     this.updateCalls += 1;
+    this.lastUpdatePayload = payload;
     return { ok: true };
   }
 
@@ -107,6 +110,7 @@ describe('SpotPlayer video licenses (e2e, real database)', () => {
     fake.enabled = true;
     fake.createCalls = 0;
     fake.updateCalls = 0;
+    fake.lastUpdatePayload = null;
     fake.failNextCreate = false;
 
     admin = await createStaffAndLogin(app, prisma, 'ADMIN', 'sp-admin');
@@ -238,6 +242,62 @@ describe('SpotPlayer video licenses (e2e, real database)', () => {
       .get(`/api/v1/courses/${courseId}/lessons/${lessonId}/player`)
       .set('Cookie', student.cookie)
       .expect(403);
+  });
+
+  it('revokes the video license together with the enrollment and never sends an out-of-range p0', async () => {
+    const enrolled = await request(app.getHttpServer())
+      .post('/api/v1/admin/enrollments')
+      .set('Origin', ORIGIN)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .send({ userId: student.userId, courseId })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/courses/${courseId}/lessons/${lessonId}/player`)
+      .set('Cookie', student.cookie)
+      .expect(200);
+    const issued = await prisma.spotPlayerLicense.findFirstOrThrow({
+      where: { userId: student.userId, courseId },
+    });
+    expect(issued.status).toBe('ACTIVE');
+    expect(fake.lastUpdatePayload).toBeNull();
+
+    // Revoking the enrollment must end the license as well…
+    await request(app.getHttpServer())
+      .patch(`/api/v1/admin/enrollments/${enrolled.body.id}`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .send({ status: 'REVOKED' })
+      .expect(200);
+
+    const revoked = await prisma.spotPlayerLicense.findUniqueOrThrow({
+      where: { id: issued.id },
+    });
+    expect(revoked.status).toBe('REVOKED');
+    expect(revoked.revokedAt).toBeTruthy();
+
+    // …on the SpotPlayer side too, using only the documented 0-able slots
+    // (p1..p6). p0 ("all devices") is documented as 1-99 and is omitted.
+    expect(fake.updateCalls).toBe(1);
+    expect(fake.lastUpdatePayload).toMatchObject({
+      device: { p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
+    });
+    expect(fake.lastUpdatePayload!.device).not.toHaveProperty('p0');
+
+    // A second revoke (already revoked) is a no-op on the provider.
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/admin/spotplayer/licenses')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/admin/spotplayer/licenses/${list.body.items[0].id}/revoke`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .expect(200);
+    expect(fake.updateCalls).toBe(1);
   });
 
   it('denies access once the license expires', async () => {
