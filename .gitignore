@@ -19,6 +19,10 @@ apps/api/src/generated/
 # Test coverage
 coverage/
 
+# Playwright browser-QA artifacts (screenshots / traces of failed runs)
+test-results/
+playwright-report/
+
 # TypeScript incremental build info
 *.tsbuildinfo
 

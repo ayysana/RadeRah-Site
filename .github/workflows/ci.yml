@@ -71,3 +71,36 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - run: pnpm audit --audit-level moderate
+
+  # Phase 17 — full browser journeys (desktop + mobile) over the real stack:
+  # the config boots the built API + the Vite dev server itself and reads the
+  # console-delivered login codes from the API log. See docs/browser-testing.md.
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: raderah
+          POSTGRES_PASSWORD: raderah_ci
+          POSTGRES_DB: raderah
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U raderah -d raderah"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RADERAH_BROWSER_DATABASE_URL: postgresql://raderah:raderah_ci@localhost:5432/raderah
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @raderah/api db:generate
+      - run: pnpm --filter @raderah/api build
+      - run: npx playwright install --with-deps chromium
+      - run: pnpm test:browser

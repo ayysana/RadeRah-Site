@@ -65,6 +65,21 @@ export interface ApiOverview {
   }>;
 }
 
+/* ------------------------------ integrations ------------------------------ */
+
+/** One row of the GET /admin/integrations snapshot (فاز ۱۶). */
+export interface ApiIntegrationStatus {
+  key: string;
+  label: string;
+  /** Which provider/mode the server environment selected. */
+  mode: string;
+  /** Credentials present (values never leave the server). */
+  configured: boolean;
+  /** Live probe result; null = nothing to ping (e.g. the payment gateway). */
+  reachable: boolean | null;
+  detail: string;
+}
+
 /* ------------------------------ settings ------------------------------ */
 
 export interface ApiSetting {
@@ -613,6 +628,9 @@ export const admin = {
     request<{ setting: ApiSetting }>(`/admin/settings/${encodeURIComponent(key)}`, { method: "POST", body: { value, note } }),
   resetSetting: (key: string) =>
     request<{ setting: ApiSetting }>(`/admin/settings/${encodeURIComponent(key)}/reset`, { method: "POST" }),
+
+  /* ------------------------------ integrations ------------------------------ */
+  integrations: () => request<{ generatedAt: string; integrations: ApiIntegrationStatus[] }>("/admin/integrations"),
 
   /* ------------------------------ catalog ------------------------------ */
   categories: () => request<{ categories: ApiAdminCategory[] }>("/admin/categories"),

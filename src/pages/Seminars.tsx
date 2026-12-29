@@ -217,7 +217,8 @@ export function Seminars() {
 
 /* ---------- صفحهٔ سمینار ---------- */
 export function SeminarDetail() {
-  const { slug = "" } = useParams();
+  // Route is /seminars/:id — read the id under the name the page uses.
+  const { id: slug = "" } = useParams();
   useMeta({
     title: "سمینار معرفی رشته | رَدِ راه",
     description: "جزئیات سمینار زندهٔ معرفی رشته، مدرس، زمان، ظرفیت و ثبت‌نام آنلاین در رَدِ راه.",

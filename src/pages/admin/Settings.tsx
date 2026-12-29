@@ -1,7 +1,53 @@
 import { useEffect, useState } from "react";
-import { admin, type ApiSetting } from "../../lib/admin";
+import { admin, type ApiIntegrationStatus, type ApiSetting } from "../../lib/admin";
 import { useStore } from "../../lib/store";
 import { Card, EmptyState, ErrorState, Field, Loading, PageHead, Toggle, fmtDate, useAdminAction, useAdminQuery } from "./shared";
+
+/* ---------- کارت وضعیت یکپارچه‌ها (GET /admin/integrations) ---------- */
+function IntegrationsCard() {
+  const q = useAdminQuery(() => admin.integrations(), []);
+
+  const badge = (i: ApiIntegrationStatus) => {
+    if (!i.configured) {
+      return <span className="rounded-full bg-slate-700/50 px-2.5 py-1 text-[11px] font-black text-slate-300">تنظیم نشده</span>;
+    }
+    if (i.reachable === true) {
+      return <span className="rounded-full bg-turq/15 px-2.5 py-1 text-[11px] font-black text-turq">متصل</span>;
+    }
+    if (i.reachable === false) {
+      return <span className="rounded-full bg-coral/15 px-2.5 py-1 text-[11px] font-black text-coral">قطع</span>;
+    }
+    return <span className="rounded-full bg-saff/10 px-2.5 py-1 text-[11px] font-black text-saff">پیکربندی‌شده</span>;
+  };
+
+  return (
+    <Card
+      title="وضعیت یکپارچه‌ها"
+      desc={`درگاه پرداخت، پیامک، ایمیل، فضای ذخیره‌سازی و SpotPlayer از منظر سرور.${q.data ? ` آخرین بررسی: ${fmtDate(q.data.generatedAt)}` : ""}`}
+    >
+      {q.loading ? (
+        <p className="text-sm text-slate-500">در حال بررسی…</p>
+      ) : q.error || !q.data ? (
+        <p className="text-sm text-coral">{q.error ?? "وضعیت یکپارچه‌ها در دسترس نیست."} <button onClick={q.reload} className="font-black text-saff hover:underline">تلاش دوباره</button></p>
+      ) : (
+        <div className="divide-y divide-slate-800/80">
+          {q.data.integrations.map((i) => (
+            <div key={i.key} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-100">
+                  {i.label}
+                  <span className="mr-2 font-mono text-[10px] font-normal text-slate-500" dir="ltr">{i.mode}</span>
+                </p>
+                <p className="mt-0.5 text-xs leading-6 text-slate-500">{i.detail}</p>
+              </div>
+              {badge(i)}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export default function Settings() {
   const { user } = useStore();
@@ -44,6 +90,7 @@ export default function Settings() {
     <div>
       <PageHead title="تنظیمات سیستم" desc="تنظیمات عملیاتی سایت. کلیدها و اعتبارنامه‌ها (درگاه، پیامک، اسپات‌پلیر، ایمیل) فقط از طریق متغیرهای محیطی سرور تعیین می‌شوند و در این‌جا نمایش داده نمی‌شوند." />
       <div className="space-y-5">
+        <IntegrationsCard />
         {groups.map((group) => {
           const items = group.keys.map((k) => q.data!.settings.find((s) => s.key === k)).filter((s): s is ApiSetting => Boolean(s));
           if (items.length === 0) return null;

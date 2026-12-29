@@ -222,9 +222,12 @@ export const Progress = ({ value, className = "" }: { value: number; className?:
 /* ================= آواتار ================= */
 const AV_COLORS = ["bg-turq/20 text-turq", "bg-saff/20 text-saff", "bg-coral/20 text-coral", "bg-teal-700/40 text-teal-300", "bg-amber-700/30 text-amber-300"];
 export const Avatar = ({ name, className = "h-10 w-10 text-sm" }: { name: string; className?: string }) => {
-  const parts = name.replace(/^(دکتر|مهندس|استاد)\s*/, "").split(" ");
+  // Names come from API rows; a missing one must render an empty avatar, not
+  // crash the whole page into the error boundary.
+  const safeName = name ?? "";
+  const parts = safeName.replace(/^(دکتر|مهندس|استاد)\s*/, "").split(" ");
   const init = parts.slice(0, 2).map((p) => p[0] ?? "").join("‌");
-  const hue = name.length % AV_COLORS.length;
+  const hue = safeName.length % AV_COLORS.length;
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold ${AV_COLORS[hue]} ${className}`}>
       {init}
