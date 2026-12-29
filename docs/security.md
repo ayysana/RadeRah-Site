@@ -121,6 +121,9 @@ TLS according to `DATABASE_SSL` (`require` by default).
 
 ## Operational checklist
 
+The step-by-step production procedure (environment files, TLS, providers,
+backups, go-live checklist) lives in `docs/deployment.md`.
+
 - [ ] `apps/api/.env.production` filled; `APP_SECRET`, `POSTGRES_PASSWORD`
       generated (≥ 32 random chars); file mode `600`.
 - [ ] `CORS_ORIGIN` lists exactly the public origins.

@@ -172,6 +172,18 @@ their sessions) when re-run with the same email.
 - Existing articles can be loaded with
   `node dist/scripts/import-articles.js --dir ./content/articles` (see `docs/content.md`).
 
+### Documentation
+
+| Guide | Covers |
+|-------|--------|
+| `docs/deployment.md` | production environment, Docker Compose, TLS/reverse proxy, storage, SMS/e-mail, SpotPlayer, payments enablement, backups/restore, upgrades/rollbacks, go-live checklist |
+| `docs/security.md` | security review, model and operational checklist |
+| `docs/notifications.md` | SMS/OTP/e-mail providers, templates, outbox and retries |
+| `docs/content.md` | files, articles, storage and the article import CLI |
+| `docs/payments.md` | orders, invoices, gateways and the eNAMAD/activation path |
+| `docs/spotplayer.md` | SpotPlayer integration and required configuration |
+| `docs/support-requests.md` | contact form, seminar interest, counselling bookings, admin inbox |
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push/PR:
