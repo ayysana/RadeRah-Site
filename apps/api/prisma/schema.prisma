@@ -6,8 +6,9 @@
 // Phase 3: SpotPlayer DRM video licenses per student per course.
 // Phase 4: educational files (S3-compatible storage) and articles.
 // Phase 5: orders, payments, refunds and invoices.
+// Phase 6: administration (system settings).
 //
-// Later phases add notifications and system settings.
+// Later phases add notifications.
 
 generator client {
   provider = "prisma-client"
@@ -150,6 +151,9 @@ model User {
   // --- Phase 5: payments ---
   orders            Order[]
   refundsRequested  Refund[]      @relation("RefundRequester")
+
+  // --- Phase 6: administration ---
+  settingsUpdated   SystemSetting[] @relation("SettingUpdater")
 
   @@index([role])
   @@map("users")
@@ -606,4 +610,20 @@ model Invoice {
   snapshot      Json
 
   @@map("invoices")
+}
+
+// ========================= Phase 6: administration =========================
+
+// Key/value platform settings editable from the admin dashboard. Values are
+// stored as JSON so strings, numbers, booleans and small objects all work.
+model SystemSetting {
+  key         String   @id
+  value       Json
+  description String?
+  updatedById String?
+  updatedBy   User?    @relation("SettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
 }

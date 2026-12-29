@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnvironment } from './config/env.validation.js';
+import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { AuditModule } from './common/audit/audit.module.js';
@@ -26,6 +27,7 @@ import { SpotplayerModule } from './spotplayer/spotplayer.module.js';
     ContentModule,
     SpotplayerModule,
     PaymentsModule,
+    AdminModule,
     HealthModule,
   ],
 })

@@ -42,11 +42,12 @@ export async function request<T>(
   } = {},
 ): Promise<T> {
   const method = options.method ?? "GET";
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers: Record<string, string> = {
     "X-Requested-With": "XMLHttpRequest",
     ...(options.headers ?? {}),
   };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (method !== "GET") {
     // Origin is a browser-controlled header — it is attached automatically.
     const token = csrfToken();
@@ -59,7 +60,12 @@ export async function request<T>(
       method,
       headers,
       credentials: "include",
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body:
+        options.body === undefined
+          ? undefined
+          : isForm
+            ? (options.body as FormData)
+            : JSON.stringify(options.body),
     });
   } catch {
     throw new ApiError(0, "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کن.");

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  api, ApiError, SESSION_EXPIRED_EVENT, type PublicUser,
+  api, ApiError, SESSION_EXPIRED_EVENT, type ApiRole, type PublicUser,
 } from "./api";
 import {
   COURSES, SEMINARS, courseTotalVideos, jDate, money, num, uid,
@@ -148,6 +148,8 @@ export interface Toast { id: string; msg: string; kind: "ok" | "err" | "info" }
 interface Ctx {
   state: State;
   user: User | null;
+  /** نقش واقعی کاربر در API (برای کنترل دسترسی در پنل مدیریت). */
+  apiRole: ApiRole | null;
   authStatus: AuthStatus;
   toasts: Toast[];
   toast: (msg: string, kind?: Toast["kind"]) => void;
@@ -290,7 +292,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const value: Ctx = {
-    state, user, authStatus, toasts, toast,
+    state, user, apiRole: apiUser?.role ?? null, authStatus, toasts, toast,
 
     refreshMe: async () => {
       try {
