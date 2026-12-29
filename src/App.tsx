@@ -7,6 +7,9 @@ import Konkur from "./pages/Konkur";
 import { SeminarDetail, Seminars } from "./pages/Seminars";
 import { CourseDetail, Courses } from "./pages/Courses";
 import Learn from "./pages/Learn";
+import Files from "./pages/Files";
+import Articles from "./pages/Articles";
+import ArticleDetail from "./pages/ArticleDetail";
 import Contact from "./pages/Contact";
 import { Login, Signup } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
@@ -42,6 +45,9 @@ export default function App() {
             <Route path="/seminars/:id" element={<SeminarDetail />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:id" element={<CourseDetail />} />
+            <Route path="/files" element={<Files />} />
+            <Route path="/articles" element={<Articles />} />
+            <Route path="/articles/:slug" element={<ArticleDetail />} />
             <Route
               path="/learn/:slug"
               element={

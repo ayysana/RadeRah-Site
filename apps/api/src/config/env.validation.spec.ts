@@ -305,6 +305,39 @@ describe('SpotPlayer configuration', () => {
   });
 });
 
+describe('Storage configuration', () => {
+  it('defaults to local storage with safe limits', () => {
+    const result = validateEnvironment({ APP_SECRET, DATABASE_URL: DB });
+    expect(result.STORAGE_DRIVER).toBe('local');
+    expect(result.STORAGE_MAX_FILE_MB).toBe(50);
+    expect(result.STORAGE_DOWNLOAD_TTL_SECONDS).toBe(120);
+  });
+
+  it('requires bucket and credentials when s3 is selected', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        STORAGE_DRIVER: 's3',
+      }),
+    ).toThrow(/S3_BUCKET/);
+  });
+
+  it('accepts a complete s3 configuration', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      STORAGE_DRIVER: 's3',
+      S3_BUCKET: 'raderah-content',
+      S3_ACCESS_KEY_ID: 'key',
+      S3_SECRET_ACCESS_KEY: 'secret',
+      S3_ENDPOINT: 'https://s3.ir-thr-at1.arvanstorage.ir',
+    });
+    expect(result.STORAGE_DRIVER).toBe('s3');
+    expect(result.S3_BUCKET).toBe('raderah-content');
+  });
+});
+
 describe('parseCorsOrigins', () => {
   it('trims whitespace around each origin', () => {
     expect(parseCorsOrigins(' a.example , b.example ')).toEqual([

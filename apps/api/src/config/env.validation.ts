@@ -58,6 +58,11 @@ export enum OtpDelivery {
   Console = 'console',
 }
 
+export enum StorageDriver {
+  Local = 'local',
+  S3 = 's3',
+}
+
 export class EnvironmentVariables {
   @IsEnum(NodeEnvironment)
   @IsOptional()
@@ -252,6 +257,75 @@ export class EnvironmentVariables {
   @Transform(({ value }) => (value == null ? value : Number(value)))
   @IsOptional()
   SPOTPLAYER_WATERMARK_MARGIN: number = 40;
+
+  /* ---------------------------- Storage (Phase 4) ---------------------------- */
+
+  /**
+   * Object storage backend. Production must use `s3` (any S3-compatible
+   * provider: ArvanCloud, AWS, MinIO). `local` is for development and tests.
+   */
+  @IsEnum(StorageDriver)
+  @IsOptional()
+  STORAGE_DRIVER: StorageDriver = StorageDriver.Local;
+
+  /** Directory used by the local storage driver. */
+  @IsString()
+  @IsOptional()
+  STORAGE_LOCAL_DIR: string = '/tmp/raderah-storage';
+
+  /** Maximum educational file upload size in megabytes. */
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  STORAGE_MAX_FILE_MB: number = 50;
+
+  /** Maximum article image upload size in megabytes. */
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  STORAGE_IMAGE_MAX_MB: number = 10;
+
+  /** Lifetime of signed download links, in seconds. */
+  @IsInt()
+  @Min(15)
+  @Max(3600)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  STORAGE_DOWNLOAD_TTL_SECONDS: number = 120;
+
+  /** S3-compatible endpoint (e.g. https://s3.ir-thr-at1.arvanstorage.ir). */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  S3_ENDPOINT?: string;
+
+  @IsString()
+  @IsOptional()
+  S3_REGION: string = 'us-east-1';
+
+  @IsString()
+  @IsOptional()
+  S3_BUCKET?: string;
+
+  @IsString()
+  @IsOptional()
+  S3_ACCESS_KEY_ID?: string;
+
+  @IsString()
+  @IsOptional()
+  S3_SECRET_ACCESS_KEY?: string;
+
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  S3_FORCE_PATH_STYLE: boolean = true;
+
+  /** Optional public base URL for stored objects (if the bucket is public). */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  S3_PUBLIC_BASE_URL?: string;
 }
 
 /**
@@ -353,5 +427,20 @@ export function validateEnvironment(
     );
   }
 
+  // Object storage: S3 needs bucket + credentials; production must not keep
+  // uploads on the app container's ephemeral disk.
+  if (validated.STORAGE_DRIVER === StorageDriver.S3) {
+    const missing = [
+      !validated.S3_BUCKET ? 'S3_BUCKET' : null,
+      !validated.S3_ACCESS_KEY_ID ? 'S3_ACCESS_KEY_ID' : null,
+      !validated.S3_SECRET_ACCESS_KEY ? 'S3_SECRET_ACCESS_KEY' : null,
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          `  - STORAGE_DRIVER="s3" requires ${missing.join(', ')}.`,
+      );
+    }
+  }
   return validated;
 }

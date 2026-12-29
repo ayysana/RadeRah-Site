@@ -9,6 +9,8 @@ const NAV = [
   { to: "/konkur", label: "کنکور و مشاوره" },
   { to: "/seminars", label: "معرفی رشته‌ها" },
   { to: "/courses", label: "دوره‌ها" },
+  { to: "/files", label: "فایل‌های آموزشی" },
+  { to: "/articles", label: "مقالات" },
   { to: "/contact", label: "ارتباط با ما" },
 ];
 
