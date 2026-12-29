@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type MyConsultation } from "../lib/api";
-import { FIELDS, FIELD_IMG, fa, jDate, money } from "../lib/data";
+import { FIELDS, FIELD_IMG, fa, jDate, jTime, money, weekDay } from "../lib/data";
 import { useAsync } from "../lib/hooks";
+import {
+  BOOKING_STATUS_FA, REGISTRATION_STATUS_FA, bookingsApi,
+  type ApiBooking, type ApiSeminarRegistration,
+} from "../lib/bookings";
 import {
   newIdempotencyKey, paymentsApi, type ApiOrder, type ApiOrderStatus,
 } from "../lib/payments";
 import { platform } from "../lib/platform";
 import { useStore } from "../lib/store";
 import {
-  Avatar, IcArrow, IcBook, IcChart, IcCheck, IcHeadset, IcOut, IcPlus, IcTarget,
-  IcWallet, Modal, Progress,
+  Avatar, IcArrow, IcBook, IcCalendar, IcChart, IcCheck, IcHeadset, IcOut,
+  IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress,
 } from "../lib/ui";
 
 type Tab = "overview" | "courses" | "consultation" | "wallet" | "settings";
@@ -18,7 +22,7 @@ type Tab = "overview" | "courses" | "consultation" | "wallet" | "settings";
 const TABS: { id: Tab; label: string; ic: React.ReactNode }[] = [
   { id: "overview", label: "نمای کلی", ic: <IcChart className="h-5 w-5" /> },
   { id: "courses", label: "دوره‌های من", ic: <IcBook className="h-5 w-5" /> },
-  { id: "consultation", label: "مشاوره", ic: <IcHeadset className="h-5 w-5" /> },
+  { id: "consultation", label: "مشاوره و سمینار", ic: <IcHeadset className="h-5 w-5" /> },
   { id: "wallet", label: "پرداخت‌ها", ic: <IcWallet className="h-5 w-5" /> },
   { id: "settings", label: "تنظیمات", ic: <IcTarget className="h-5 w-5" /> },
 ];
@@ -57,6 +61,114 @@ function ConsultationCard({ item }: { item: MyConsultation }) {
   );
 }
 
+/** کارت یک جلسهٔ مشاورهٔ واقعی (رزرو شده از برنامهٔ مشاور) */
+function BookingCard({ item, onPay, onCancel, busy }: {
+  item: ApiBooking;
+  onPay: (order: string) => void;
+  onCancel: (id: string) => void;
+  busy: string | null;
+}) {
+  const start = new Date(item.slot.startsAt).getTime();
+  const canCancel =
+    (item.status === "PENDING" || item.status === "CONFIRMED") && start > Date.now();
+  return (
+    <div className="rounded-xl border border-slate-800 bg-ink p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-black text-slate-100">
+          {item.slot.consultant.name} · {item.slot.format === "ONLINE" ? "آنلاین" : "حضوری"}
+        </p>
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${
+          item.status === "CONFIRMED" ? "bg-turq/15 text-turq"
+          : item.status === "PENDING" ? "bg-saff/15 text-saff"
+          : item.status === "CANCELED" ? "bg-coral/15 text-coral"
+          : "bg-slate-700/60 text-slate-300"
+        }`}>
+          {BOOKING_STATUS_FA[item.status]}
+        </span>
+      </div>
+      <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+        <span className="flex items-center gap-1"><IcCalendar className="h-3.5 w-3.5 text-turq" />{weekDay(start)}، {jDate(start)} — ساعت {jTime(start)}</span>
+        <span>{fa(item.slot.durationMinutes)} دقیقه</span>
+        <span className={item.slot.price === 0 ? "font-black text-turq" : "font-black text-saff"}>
+          {item.slot.price === 0 ? "رایگان" : money(item.slot.price)}
+        </span>
+      </p>
+      {item.grade && <p className="mt-1 text-xs text-slate-500">پایهٔ {item.grade}</p>}
+      {item.note && <p className="mt-2 rounded-lg bg-ink2 p-2.5 text-xs leading-6 text-slate-400">{item.note}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {item.status === "PENDING" && item.orderId && (
+          <button
+            onClick={() => onPay(item.orderId!)}
+            disabled={busy === item.id}
+            className="btn-saff !py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === item.id ? "در حال اتصال…" : "پرداخت و قطعی‌سازی"}
+          </button>
+        )}
+        {canCancel && (
+          <button
+            onClick={() => onCancel(item.id)}
+            disabled={busy === item.id}
+            className="btn-ghost !py-1.5 text-xs hover:!border-coral/50 hover:!text-coral disabled:opacity-50"
+          >
+            لغو جلسه
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** کارت یک سمینار ثبت‌نام‌شده */
+function SeminarRegistrationCard({ item, onCancel, busy }: {
+  item: ApiSeminarRegistration;
+  onCancel: (id: string) => void;
+  busy: string | null;
+}) {
+  const start = new Date(item.seminar.startsAt).getTime();
+  const ended = new Date(item.seminar.endsAt).getTime() <= Date.now();
+  const canCancel = (item.status === "PENDING" || item.status === "CONFIRMED") && !ended;
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-ink p-5 sm:flex-row sm:items-center">
+      <div className="flex h-14 w-full items-center justify-center overflow-hidden rounded-lg bg-pine sm:w-20">
+        <IcUsers className="h-6 w-6 text-turq" />
+      </div>
+      <div className="flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-display text-lg text-slate-100">سمینار {item.seminar.title}</h3>
+          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+            item.status === "CONFIRMED" ? "bg-turq/15 text-turq"
+            : item.status === "PENDING" ? "bg-saff/15 text-saff"
+            : item.status === "ATTENDED" ? "bg-saff/15 text-saff"
+            : "bg-coral/15 text-coral"
+          }`}>
+            {REGISTRATION_STATUS_FA[item.status]}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          {item.seminar.teacherName} · {weekDay(start)}، {jDate(start)} — ساعت {jTime(start)}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {item.seminar.joinUrl && (
+          <a href={item.seminar.joinUrl} target="_blank" rel="noreferrer" className="btn-turq !py-1.5 text-xs">
+            ورود به سمینار
+          </a>
+        )}
+        {canCancel && (
+          <button
+            onClick={() => onCancel(item.id)}
+            disabled={busy === item.id}
+            className="btn-ghost !py-1.5 text-xs hover:!border-coral/50 hover:!text-coral disabled:opacity-50"
+          >
+            لغو
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { user, logout, setProfile, toast } = useStore();
   const nav = useNavigate();
@@ -72,6 +184,8 @@ export default function Dashboard() {
   const invoicesState = useAsync(() => paymentsApi.myInvoices(), []);
   const gatewayState = useAsync(() => paymentsApi.status(), []);
   const consultationsState = useAsync(() => api.myConsultations(), []);
+  const bookingsState = useAsync(() => bookingsApi.myBookings(), []);
+  const registrationsState = useAsync(() => bookingsApi.myRegistrations(), []);
   const invoiceState = useAsync(
     () => (invoiceOrderId ? paymentsApi.invoice(invoiceOrderId) : Promise.resolve(null)),
     [invoiceOrderId],
@@ -88,6 +202,8 @@ export default function Dashboard() {
   const gatewayEnabled = Boolean(gatewayState.data?.enabled);
   const doneCourses = myCourses.filter((c) => c.progress.percent >= 100);
   const consultations = consultationsState.data?.items ?? [];
+  const bookings = bookingsState.data?.items ?? [];
+  const registrations = registrationsState.data?.items ?? [];
 
   const resumePayment = async (order: ApiOrder) => {
     setPayingId(order.id);
@@ -98,6 +214,45 @@ export default function Dashboard() {
       toast(err instanceof Error ? err.message : "اتصال به درگاه پرداخت ناموفق بود.", "err");
       setPayingId(null);
       ordersState.reload();
+    }
+  };
+
+  // پرداخت یک جلسهٔ در انتظار: همان سفارش به درگاه می‌رود (سفارش تازه ساخته نمی‌شود)
+  const payBookingOrder = async (orderId: string) => {
+    const id = `pay-${orderId}`;
+    setPayingId(id);
+    try {
+      const init = await paymentsApi.payOrder(orderId, newIdempotencyKey("pay"));
+      window.location.href = init.redirectUrl;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "اتصال به درگاه ناموفق بود.", "err");
+      setPayingId(null);
+    }
+  };
+
+  const cancelBooking = async (id: string) => {
+    setPayingId(id);
+    try {
+      await bookingsApi.cancelBooking(id);
+      toast("جلسه لغو شد.", "info");
+      bookingsState.reload();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "لغو ممکن نشد.", "err");
+    } finally {
+      setPayingId(null);
+    }
+  };
+
+  const cancelRegistration = async (id: string) => {
+    setPayingId(id);
+    try {
+      await bookingsApi.cancelRegistration(id);
+      toast("ثبت‌نام سمینار لغو شد.", "info");
+      registrationsState.reload();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "لغو ممکن نشد.", "err");
+    } finally {
+      setPayingId(null);
     }
   };
 
@@ -155,7 +310,8 @@ export default function Dashboard() {
                 {stat("دوره‌های فعال", fa(myCourses.length), "text-turq")}
                 {stat("فاکتورهای صادرشده", fa(invoices.length), "text-turq")}
                 {stat("دورهٔ کامل‌شده", fa(doneCourses.length), "text-coral")}
-                {stat("درخواست مشاورهٔ باز", fa(consultations.filter((c) => c.status === "NEW" || c.status === "READ").length), "text-sky-300")}
+                {stat("جلسات مشاورهٔ پیش‌رو", fa(bookings.filter((b) => b.status === "CONFIRMED" || b.status === "PENDING").length), "text-sky-300")}
+                {stat("سمینارهای من", fa(registrations.filter((r) => r.status !== "CANCELED").length), "text-sky-300")}
               </div>
 
               {/* دوره‌های در حال پیشرفت */}
@@ -255,26 +411,74 @@ export default function Dashboard() {
 
           {tab === "consultation" && (
             <div className="space-y-6">
+              {/* جلسات رزروشده از برنامهٔ مشاورها */}
               <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-display text-xl text-slate-100">درخواست‌های مشاوره</h2>
-                    <p className="mt-1 text-xs text-slate-500">پاسخ تیم مشاوره همین‌جا نمایش داده می‌شود و با پیامک هم خبرت می‌کنیم.</p>
+                    <h2 className="font-display text-xl text-slate-100">جلسات مشاورهٔ من</h2>
+                    <p className="mt-1 text-xs text-slate-500">جلسه‌هایی که از برنامهٔ مشاورها رزرو کرده‌ای؛ یادآورش با پیامک می‌رسد.</p>
                   </div>
-                  <Link to="/konkur" className="btn-saff !py-2 text-xs"><IcPlus className="h-4 w-4" /> درخواست مشاورهٔ تازه</Link>
+                  <Link to="/konkur" className="btn-saff !py-2 text-xs"><IcPlus className="h-4 w-4" /> رزرو جلسهٔ جدید</Link>
                 </div>
-                {consultationsState.loading ? (
+                {bookingsState.loading ? (
                   <p className="text-sm text-slate-500">در حال بارگذاری…</p>
-                ) : consultationsState.error ? (
-                  <p className="text-sm text-coral">{consultationsState.error}</p>
-                ) : consultations.length === 0 ? (
+                ) : bookingsState.error ? (
+                  <p className="text-sm text-coral">{bookingsState.error}</p>
+                ) : bookings.length === 0 ? (
                   <p className="rounded-lg bg-ink p-5 text-sm text-slate-500">
-                    هنوز درخواست مشاوره‌ای نداری. <Link to="/konkur" className="font-black text-saff">از اینجا یک درخواست ثبت کن ←</Link>
+                    هنوز جلسه‌ای رزرو نکرده‌ای. <Link to="/konkur" className="font-black text-saff">از اینجا زمان مناسب را رزرو کن ←</Link>
                   </p>
                 ) : (
-                  <div className="space-y-3">{consultations.map((c) => <ConsultationCard key={c.id} item={c} />)}</div>
+                  <div className="space-y-3">
+                    {bookings.map((b) => (
+                      <BookingCard
+                        key={b.id}
+                        item={b}
+                        onPay={payBookingOrder}
+                        onCancel={cancelBooking}
+                        busy={payingId}
+                      />
+                    ))}
+                  </div>
                 )}
               </div>
+
+              {/* سمینارهای ثبت‌نام‌شده */}
+              <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl text-slate-100">سمینارهای من</h2>
+                    <p className="mt-1 text-xs text-slate-500">لینک ورود سمینارها پیش از شروع همین‌جا قرار می‌گیرد.</p>
+                  </div>
+                  <Link to="/seminars" className="btn-turq !py-2 text-xs"><IcPlus className="h-4 w-4" /> ثبت‌نام سمینار جدید</Link>
+                </div>
+                {registrationsState.loading ? (
+                  <p className="text-sm text-slate-500">در حال بارگذاری…</p>
+                ) : registrationsState.error ? (
+                  <p className="text-sm text-coral">{registrationsState.error}</p>
+                ) : registrations.length === 0 ? (
+                  <p className="rounded-lg bg-ink p-5 text-sm text-slate-500">
+                    هنوز در سمیناری ثبت‌نام نکرده‌ای. <Link to="/seminars" className="font-black text-saff">برنامهٔ سمینارها ←</Link>
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {registrations.map((r) => (
+                      <SeminarRegistrationCard key={r.id} item={r} onCancel={cancelRegistration} busy={payingId} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* درخواست‌های قدیمی مشاوره (پیش از رزرو آنلاین) */}
+              {consultations.length > 0 && (
+                <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
+                  <h2 className="font-display text-xl text-slate-100">درخواست‌های قبلی</h2>
+                  <p className="mt-1 text-xs text-slate-500">گفتگوهای قبلی با تیم مشاوره.</p>
+                  <div className="mt-4 space-y-3">
+                    {consultations.map((c) => <ConsultationCard key={c.id} item={c} />)}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

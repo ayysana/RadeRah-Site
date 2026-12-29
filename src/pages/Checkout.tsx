@@ -101,10 +101,9 @@ export default function Checkout() {
     try {
       let order = pendingOrder;
       if (!order) {
-        order = await paymentsApi.createOrder(
-          [course.id],
-          newIdempotencyKey("order"),
-        );
+        order = await paymentsApi.createOrder([course.id], {
+          idempotencyKey: newIdempotencyKey("order"),
+        });
       }
       const init = await paymentsApi.payOrder(order.id, newIdempotencyKey("pay"));
       // The gateway is a real external page; a full navigation is required.

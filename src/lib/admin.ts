@@ -421,6 +421,93 @@ export interface ApiNotificationStatus {
   maxAttempts: number;
 }
 
+/* --------------------- consultations & seminars --------------------- */
+
+export interface ApiAdminConsultant {
+  id: string;
+  name: string;
+  field: "EXP" | "MATH" | "HUM";
+  rank: string | null;
+  yearsOfExperience: number;
+  sessionsCount: number;
+  rating: number;
+  price: number;
+  bio: string | null;
+  tags: string[];
+  avatarUrl: string | null;
+  isActive: boolean;
+  createdAt: string;
+  openSlots: number;
+  activeBookings: number;
+}
+
+export interface ApiAdminSlot {
+  id: string;
+  consultantId: string;
+  consultant: { id: string; name: string; field: string; rank: string | null; rating: number; price: number; avatarUrl: string | null; isActive: boolean };
+  startsAt: string;
+  durationMinutes: number;
+  format: "ONLINE" | "INPERSON";
+  capacity: number;
+  price: number;
+  status: "OPEN" | "CLOSED" | "CANCELLED";
+  remaining: number;
+}
+
+export interface ApiAdminBooking {
+  id: string;
+  status: "PENDING" | "CONFIRMED" | "CANCELED" | "COMPLETED" | "NO_SHOW";
+  grade: string | null;
+  note: string | null;
+  createdAt: string;
+  canceledAt: string | null;
+  orderId: string | null;
+  slot: {
+    id: string;
+    startsAt: string;
+    durationMinutes: number;
+    format: "ONLINE" | "INPERSON";
+    price: number;
+    status: string;
+    consultant: { id: string; name: string; field: string; rank: string | null; avatarUrl: string | null };
+  };
+  user?: { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null };
+}
+
+export interface ApiAdminSeminar {
+  id: string;
+  slug: string;
+  title: string;
+  field: "EXP" | "MATH" | "HUM";
+  teacherName: string;
+  teacherBio: string | null;
+  intro: string | null;
+  agenda: Array<{ t: string; d: string }> | null;
+  startsAt: string;
+  endsAt: string;
+  durationMinutes: number;
+  capacity: number;
+  price: number;
+  coverImageUrl: string | null;
+  joinUrl: string | null;
+  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  publishedAt: string | null;
+  createdAt: string;
+  registered: number;
+  remaining: number;
+}
+
+export interface ApiAdminSeminarRegistration {
+  id: string;
+  seminarId: string;
+  userId: string;
+  status: "PENDING" | "CONFIRMED" | "CANCELED" | "ATTENDED";
+  createdAt: string;
+  canceledAt: string | null;
+  seminarTitle: string;
+  user: { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null };
+}
+
 /* ------------------------------ helpers ------------------------------ */
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -583,6 +670,55 @@ export const admin = {
     request<ApiSupportRequest>(`/admin/contact/${encodeURIComponent(id)}`, { method: "PATCH", body: { status, ...(reply !== undefined ? { reply } : {}) } }),
   notificationTest: (to: string) =>
     request<{ ok: boolean; channel: string; provider?: string; messageId?: string; error?: string }>("/admin/notifications/test", { method: "POST", body: { to } }),
+
+  /* --------------------- consultations & seminars --------------------- */
+  consultants: (params: { search?: string; includeInactive?: boolean } = {}) =>
+    request<{ items: ApiAdminConsultant[] }>(`/admin/consultants${qs({ search: params.search, includeInactive: params.includeInactive ? "true" : "" })}`),
+  createConsultant: (body: Omit<ApiAdminConsultant, "id" | "createdAt" | "openSlots" | "activeBookings">) =>
+    request<ApiAdminConsultant>("/admin/consultants", { method: "POST", body }),
+  updateConsultant: (id: string, body: Partial<Omit<ApiAdminConsultant, "id" | "createdAt" | "openSlots" | "activeBookings">>) =>
+    request<ApiAdminConsultant>(`/admin/consultants/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  deleteConsultant: (id: string) =>
+    request<{ ok: true }>(`/admin/consultants/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  consultantSlots: (consultantId: string, params: { status?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminSlot>>(`/admin/consultants/${encodeURIComponent(consultantId)}/slots${qs(params)}`),
+  createConsultantSlots: (consultantId: string, slots: Array<{ startsAt: string; durationMinutes?: number; format?: "ONLINE" | "INPERSON"; capacity?: number; price?: number }>) =>
+    request<{ created: number }>(`/admin/consultants/${encodeURIComponent(consultantId)}/slots`, { method: "POST", body: { slots } }),
+  updateSlot: (id: string, body: { startsAt?: string; durationMinutes?: number; format?: "ONLINE" | "INPERSON"; capacity?: number; price?: number; status?: "OPEN" | "CLOSED" | "CANCELLED" }) =>
+    request<ApiAdminSlot>(`/admin/consultation-slots/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  deleteSlot: (id: string) =>
+    request<{ ok: true }>(`/admin/consultation-slots/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  consultationBookings: (params: { status?: string; consultantId?: string; userId?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminBooking>>(`/admin/consultations/bookings${qs(params)}`),
+  setBookingStatus: (id: string, status: string) =>
+    request<ApiAdminBooking>(`/admin/consultations/bookings/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } }),
+
+  seminars: (params: { status?: string; search?: string } = {}) =>
+    request<{ items: ApiAdminSeminar[] }>(`/admin/seminars${qs(params)}`),
+  createSeminar: (body: {
+    title: string; slug: string; field: "EXP" | "MATH" | "HUM"; teacherName: string;
+    teacherBio?: string; intro?: string; agenda?: Array<{ t: string; d: string }>;
+    startsAt: string; durationMinutes?: number; capacity?: number; price?: number;
+    coverImageUrl?: string; joinUrl?: string; status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  }) => request<ApiAdminSeminar>("/admin/seminars", { method: "POST", body }),
+  updateSeminar: (id: string, body: Partial<{
+    title: string; slug: string; field: "EXP" | "MATH" | "HUM"; teacherName: string;
+    teacherBio: string | null; intro: string | null; agenda: Array<{ t: string; d: string }>;
+    startsAt: string; endsAt: string; durationMinutes: number; capacity: number; price: number;
+    coverImageUrl: string | null; joinUrl: string | null; status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  }>) => request<ApiAdminSeminar>(`/admin/seminars/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  publishSeminar: (id: string) =>
+    request<ApiAdminSeminar>(`/admin/seminars/${encodeURIComponent(id)}/publish`, { method: "POST" }),
+  archiveSeminar: (id: string) =>
+    request<ApiAdminSeminar>(`/admin/seminars/${encodeURIComponent(id)}/archive`, { method: "POST" }),
+  deleteSeminar: (id: string) =>
+    request<{ ok: true }>(`/admin/seminars/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  seminarRegistrations: (seminarId: string, params: { status?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiAdminSeminarRegistration>>(`/admin/seminars/${encodeURIComponent(seminarId)}/registrations${qs(params)}`),
+  setRegistrationStatus: (id: string, status: string) =>
+    request<ApiAdminSeminarRegistration>(`/admin/seminar-registrations/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } }),
 
   /* ------------------------------ video ------------------------------ */
   spotplayerStatus: () => request<ApiSpotplayerStatus>("/admin/spotplayer/status"),

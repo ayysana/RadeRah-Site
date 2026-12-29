@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useStore, type User } from "../../lib/store";
-import { IcBook, IcChart, IcFilm, IcLock, IcMail, IcOut, IcSend, IcShield, IcUsers, IcWallet } from "../../lib/ui";
+import { IcBook, IcChart, IcFilm, IcHeadset, IcLock, IcMail, IcMic, IcOut, IcSend, IcShield, IcUsers, IcWallet } from "../../lib/ui";
 import { ROLE_FA } from "./shared";
 
 type Tab = {
@@ -19,6 +19,8 @@ const TABS: Tab[] = [
   { to: "/admin/students", label: "دانشجوها", icon: <IcUsers className="h-4.5 w-4.5" />, min: "ADMIN", match: "students" },
   { to: "/admin/staff", label: "کارکنان و نقش‌ها", icon: <IcShield className="h-4.5 w-4.5" />, min: "SUPERADMIN", match: "staff" },
   { to: "/admin/courses", label: "دوره‌ها و دسته‌ها", icon: <IcBook className="h-4.5 w-4.5" />, min: "EDITOR", match: "courses" },
+  { to: "/admin/consultations", label: "مشاوره‌ها", icon: <IcHeadset className="h-4.5 w-4.5" />, min: "ADMIN", match: "consultations" },
+  { to: "/admin/seminars", label: "سمینارها", icon: <IcMic className="h-4.5 w-4.5" />, min: "ADMIN", match: "seminars" },
   { to: "/admin/enrollments", label: "ثبت‌نام‌ها", icon: <IcUsers className="h-4.5 w-4.5" />, min: "ADMIN", match: "enrollments" },
   { to: "/admin/content", label: "مقالات و فایل‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "EDITOR", match: "content" },
   { to: "/admin/payments", label: "سفارش‌ها و پرداخت‌ها", icon: <IcWallet className="h-4.5 w-4.5" />, min: "ADMIN", match: "payments" },

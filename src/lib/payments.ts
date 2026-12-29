@@ -24,6 +24,9 @@ export interface ApiGatewayStatus {
 export interface ApiOrderItem {
   id: string;
   courseId: string | null;
+  seminarRegistrationId: string | null;
+  consultationBookingId: string | null;
+  kind: "COURSE" | "SEMINAR" | "CONSULTATION" | "OTHER";
   title: string;
   unitPrice: number;
   quantity: number;
@@ -61,6 +64,7 @@ export interface ApiOrder {
   total: number;
   currency: string;
   paymentMethod: string | null;
+  discountCode: string | null;
   paidAt: string | null;
   expiresAt: string | null;
   createdAt: string;
@@ -68,6 +72,15 @@ export interface ApiOrder {
   items: ApiOrderItem[];
   payments: ApiPayment[];
   invoice: ApiInvoiceSummary | null;
+}
+
+/** Checkout discount preview (Phase 13). */
+export interface ApiDiscountPreview {
+  code: string;
+  type: "PERCENT" | "FIXED";
+  value: number;
+  discount: number;
+  total: number;
 }
 
 export interface ApiPaymentInit {
@@ -129,11 +142,24 @@ export function newIdempotencyKey(prefix: string): string {
 export const paymentsApi = {
   status: () => request<ApiGatewayStatus>("/payments/status"),
 
-  createOrder: (courseIds: string[], idempotencyKey?: string) =>
+  createOrder: (
+    courseIds: string[],
+    opts: { discountCode?: string; idempotencyKey?: string } = {},
+  ) =>
     request<ApiOrder>("/orders", {
       method: "POST",
-      body: { courseIds },
-      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      body: {
+        courseIds,
+        ...(opts.discountCode ? { discountCode: opts.discountCode } : {}),
+      },
+      headers: opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : undefined,
+    }),
+
+  /** Preview a discount code for an amount without creating an order. */
+  checkDiscount: (code: string, amount: number) =>
+    request<ApiDiscountPreview>("/payments/discounts/check", {
+      method: "POST",
+      body: { code, amount },
     }),
 
   myOrders: (params: { status?: ApiOrderStatus; page?: number; limit?: number } = {}) => {

@@ -36,7 +36,7 @@ describe("payments api client", () => {
 
   it("creates an order with course ids and an idempotency key", async () => {
     mockFetch({ id: "o1", orderNumber: "RD-1", status: "PENDING" });
-    await paymentsApi.createOrder(["c1", "c2"], "order-key-1");
+    await paymentsApi.createOrder(["c1", "c2"], { idempotencyKey: "order-key-1" });
     const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as unknown as [
       string,
       RequestInit,

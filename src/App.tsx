@@ -27,6 +27,8 @@ const AdminStudents = lazy(() => import("./pages/admin/Students"));
 const AdminStaff = lazy(() => import("./pages/admin/Staff"));
 const AdminCourses = lazy(() => import("./pages/admin/Courses"));
 const AdminEnrollments = lazy(() => import("./pages/admin/Enrollments"));
+const AdminConsultations = lazy(() => import("./pages/admin/Consultations"));
+const AdminSeminars = lazy(() => import("./pages/admin/Seminars"));
 const AdminContent = lazy(() => import("./pages/admin/Content"));
 const AdminPayments = lazy(() => import("./pages/admin/Payments"));
 const AdminLicenses = lazy(() => import("./pages/admin/Licenses"));
@@ -128,6 +130,8 @@ export default function App() {
               <Route path="students" element={<AdminStudents />} />
               <Route path="staff" element={<AdminStaff />} />
               <Route path="courses" element={<AdminCourses />} />
+              <Route path="consultations" element={<AdminConsultations />} />
+              <Route path="seminars" element={<AdminSeminars />} />
               <Route path="enrollments" element={<AdminEnrollments />} />
               <Route path="content" element={<AdminContent />} />
               <Route path="payments" element={<AdminPayments />} />
