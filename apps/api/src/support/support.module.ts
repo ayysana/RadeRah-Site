@@ -5,13 +5,19 @@ import { NotificationsModule } from '../notifications/notification.module.js';
 import {
   ConsultationsController,
   ContactController,
+  StudentTicketsController,
   SupportRequestsAdminController,
 } from './support-requests.controller.js';
 import { SupportRequestsService } from './support-requests.service.js';
 
 @Module({
   imports: [AuditModule, AdminModule, NotificationsModule],
-  controllers: [ContactController, ConsultationsController, SupportRequestsAdminController],
+  controllers: [
+    ContactController,
+    ConsultationsController,
+    StudentTicketsController,
+    SupportRequestsAdminController,
+  ],
   providers: [SupportRequestsService],
   exports: [SupportRequestsService],
 })

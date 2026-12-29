@@ -11,6 +11,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type {
   CreateConsultationRequestDto,
   CreateContactMessageDto,
+  CreateTicketDto,
 } from './dto/support-requests.dto.js';
 
 /** A student may keep at most this many open counselling requests. */
@@ -168,6 +169,76 @@ export class SupportRequestsService {
         subject: r.subject,
         reply: r.reply,
         details: (r.details as ConsultationDetails | null) ?? null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      })),
+    };
+  }
+
+  /* ---------------------------- tickets (Phase 14) ---------------------------- */
+
+  /** A signed-in student opens a general support ticket from the dashboard. */
+  async createTicket(
+    dto: CreateTicketDto,
+    actor: { id: string },
+    request: AuthenticatedRequest,
+  ) {
+    const open = await this.prisma.supportRequest.count({
+      where: {
+        userId: actor.id,
+        kind: SupportRequestKind.GENERAL,
+        status: { in: [SupportRequestStatus.NEW, SupportRequestStatus.READ] },
+      },
+    });
+    if (open >= MAX_OPEN_CONSULTATIONS) {
+      throw new BadRequestException(
+        `شما ${faDigits(MAX_OPEN_CONSULTATIONS)} پیام باز دارید؛ تا پاسخ‌گویی، پیام تازه ثبت نمی‌شود.`,
+      );
+    }
+    const student = await this.prisma.user.findUnique({
+      where: { id: actor.id },
+      select: { firstName: true, lastName: true, phone: true, email: true },
+    });
+    const studentName = student ? [student.firstName, student.lastName].filter(Boolean).join(' ') : '';
+    const row = await this.prisma.supportRequest.create({
+      data: {
+        kind: SupportRequestKind.GENERAL,
+        status: SupportRequestStatus.NEW,
+        name: studentName || 'دانش‌آموز',
+        email: student?.email ?? null,
+        phone: student?.phone ?? null,
+        userId: actor.id,
+        subject: dto.subject,
+        body: dto.body,
+        ipAddress: request.ip?.slice(0, 64) ?? null,
+        userAgent: request.headers?.['user-agent']?.slice(0, 300) ?? null,
+      },
+    });
+    await this.audit.record('ticket.created', {
+      userId: actor.id,
+      entityType: 'support_request',
+      entityId: row.id,
+      request,
+    });
+    await this.forwardToStaff(row.id);
+    return { ok: true as const, id: row.id };
+  }
+
+  /** Every support request of the signed-in student, newest first. */
+  async tickets(userId: string) {
+    const rows = await this.prisma.supportRequest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        status: r.status,
+        subject: r.subject,
+        body: r.body,
+        reply: r.reply,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
       })),

@@ -136,3 +136,18 @@ export class UpdateSupportRequestDto {
   @MaxLength(2000)
   reply?: string;
 }
+
+/** Phase 14: a signed-in student opens a support ticket from the dashboard. */
+export class CreateTicketDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(160)
+  @trim()
+  subject!: string;
+
+  @IsString()
+  @MinLength(10)
+  @MaxLength(4000)
+  @trim()
+  body!: string;
+}

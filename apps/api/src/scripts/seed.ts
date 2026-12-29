@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import {
   BannerPosition,
   ConsultationFormat,
@@ -328,7 +329,7 @@ export async function seedCms(prisma: PrismaClient): Promise<void> {
     title: string;
     seoTitle?: string;
     seoDescription?: string;
-    blocks: Array<Record<string, unknown>>;
+    blocks: Prisma.InputJsonValue[];
   }> = [
     {
       slug: 'about',

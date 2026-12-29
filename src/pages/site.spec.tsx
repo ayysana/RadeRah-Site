@@ -9,6 +9,8 @@ const apiMock = vi.hoisted(() => ({
   sendContact: vi.fn(),
   requestConsultation: vi.fn(),
   myConsultations: vi.fn(),
+  createTicket: vi.fn(),
+  myTickets: vi.fn(),
 }));
 
 const bookingsMock = vi.hoisted(() => ({
@@ -91,6 +93,7 @@ beforeEach(() => {
   bookingsMock.myBookings.mockResolvedValue({ items: [] });
   bookingsMock.myRegistrations.mockResolvedValue({ items: [] });
   apiMock.myConsultations.mockResolvedValue({ items: [] });
+  apiMock.myTickets.mockResolvedValue({ items: [] });
 });
 
 describe("Contact page — messages go to the API", () => {
@@ -344,5 +347,43 @@ describe("Dashboard — consultation & seminars tab", () => {
     mount("/dashboard?tab=consultation", <Dashboard />);
     expect(await screen.findByText(/جلسه برای سه‌شنبه ساعت ۱۷ تأیید شد/)).toBeTruthy();
     expect(screen.getByText(/درخواست‌های قبلی/)).toBeTruthy();
+  });
+});
+
+describe("Dashboard — support tab", () => {
+  it("opens a ticket and lists previous ones with replies", async () => {
+    apiMock.me.mockResolvedValue({ user: student });
+    apiMock.myTickets.mockResolvedValue({
+      items: [
+        {
+          id: "t1", kind: "GENERAL", status: "ANSWERED",
+          subject: "ویدیو باز نمی‌شود", body: "جلسهٔ ۳ زیست برای من پخش نمی‌شود.",
+          reply: "لینک اصلاح شد؛ دوباره تلاش کن.",
+          createdAt: "2026-12-28T10:00:00.000Z", updatedAt: "2026-12-28T12:00:00.000Z",
+        },
+      ],
+    });
+    apiMock.createTicket.mockResolvedValue({ ok: true, id: "t2" });
+    mount("/dashboard?tab=support", <Dashboard />);
+    expect(await screen.findByText(/پیام به پشتیبانی/)).toBeTruthy();
+    expect(screen.getByText("ویدیو باز نمی‌شود")).toBeTruthy();
+    expect(screen.getByText(/لینک اصلاح شد/)).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText("مثلاً: ویدیوی جلسهٔ ۳ باز نمی‌شود"), { target: { value: "مشکل فاکتور" } });
+    fireEvent.change(screen.getByPlaceholderText(/جزئیات را کامل بنویس/), { target: { value: "فاکتور دورهٔ زیست برای من صادر نشده است." } });
+    fireEvent.click(screen.getByRole("button", { name: /ارسال پیام/ }));
+    await waitFor(() => expect(apiMock.createTicket).toHaveBeenCalledWith({
+      subject: "مشکل فاکتور",
+      body: "فاکتور دورهٔ زیست برای من صادر نشده است.",
+    }));
+  });
+
+  it("shows the API refusal for an empty message", async () => {
+    apiMock.me.mockResolvedValue({ user: student });
+    mount("/dashboard?tab=support", <Dashboard />);
+    expect(await screen.findByText(/پیام به پشتیبانی/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /ارسال پیام/ }));
+    expect(await screen.findByText(/موضوع کوتاه است/)).toBeTruthy();
+    expect(apiMock.createTicket).not.toHaveBeenCalled();
   });
 });

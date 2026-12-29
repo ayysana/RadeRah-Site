@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { api, type MyConsultation } from "../lib/api";
+import { api, type MyConsultation, type MyTicket } from "../lib/api";
 import { FIELDS, FIELD_IMG, fa, jDate, jTime, money, weekDay } from "../lib/data";
 import { useAsync } from "../lib/hooks";
 import {
@@ -13,16 +13,17 @@ import {
 import { platform } from "../lib/platform";
 import { useStore } from "../lib/store";
 import {
-  Avatar, IcArrow, IcBook, IcCalendar, IcChart, IcCheck, IcHeadset, IcOut,
-  IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress,
+  Avatar, IcArrow, IcBook, IcCalendar, IcChart, IcCheck, IcHeadset, IcMsg,
+  IcOut, IcPlus, IcTarget, IcUsers, IcWallet, Modal, Progress,
 } from "../lib/ui";
 
-type Tab = "overview" | "courses" | "consultation" | "wallet" | "settings";
+type Tab = "overview" | "courses" | "consultation" | "support" | "wallet" | "settings";
 
 const TABS: { id: Tab; label: string; ic: React.ReactNode }[] = [
   { id: "overview", label: "نمای کلی", ic: <IcChart className="h-5 w-5" /> },
   { id: "courses", label: "دوره‌های من", ic: <IcBook className="h-5 w-5" /> },
   { id: "consultation", label: "مشاوره و سمینار", ic: <IcHeadset className="h-5 w-5" /> },
+  { id: "support", label: "پشتیبانی", ic: <IcMsg className="h-5 w-5" /> },
   { id: "wallet", label: "پرداخت‌ها", ic: <IcWallet className="h-5 w-5" /> },
   { id: "settings", label: "تنظیمات", ic: <IcTarget className="h-5 w-5" /> },
 ];
@@ -169,6 +170,93 @@ function SeminarRegistrationCard({ item, onCancel, busy }: {
   );
 }
 
+/* ---------- کارت تیکت پشتیبانی ---------- */
+const TICKET_STATUS_FA: Record<string, string> = {
+  NEW: "ثبت شده — در انتظار پاسخ",
+  READ: "در حال بررسی",
+  ANSWERED: "پاسخ داده شد",
+  ARCHIVED: "بایگانی شده",
+};
+const TICKET_KIND_FA: Record<string, string> = {
+  GENERAL: "پیام",
+  SEMINAR: "سمینار",
+  CONSULTATION: "مشاوره",
+};
+
+function TicketCard({ item }: { item: MyTicket }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-ink p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-black text-slate-100">{item.subject}</p>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-slate-700/60 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+            {TICKET_KIND_FA[item.kind] ?? item.kind}
+          </span>
+          <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${
+            item.status === "ANSWERED" ? "bg-turq/15 text-turq"
+            : item.status === "NEW" ? "bg-saff/15 text-saff"
+            : "bg-slate-700/60 text-slate-300"
+          }`}>
+            {TICKET_STATUS_FA[item.status] ?? item.status}
+          </span>
+        </div>
+      </div>
+      <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-400">{item.body}</p>
+      <p className="mt-2 text-[11px] text-slate-600">{jDate(Date.parse(item.createdAt))}</p>
+      {item.reply && (
+        <div className="mt-3 rounded-lg border border-turq/30 bg-turq/5 p-3 text-sm leading-7 text-slate-200">
+          <p className="mb-1 flex items-center gap-1 text-[11px] font-black text-turq"><IcCheck className="h-3.5 w-3.5" /> پاسخ تیم پشتیبانی</p>
+          <p className="whitespace-pre-wrap">{item.reply}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- فرم تیکت تازه ---------- */
+function NewTicketForm({ onDone }: { onDone: () => void }) {
+  const { toast } = useStore();
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (subject.trim().length < 3) { setError("موضوع کوتاه است."); return; }
+    if (body.trim().length < 10) { setError("متن پیام کوتاه است؛ کمی بیشتر توضیح بده."); return; }
+    setSending(true);
+    setError(null);
+    try {
+      await api.createTicket({ subject: subject.trim(), body: body.trim() });
+      toast("پیامت رسید؛ پاسخ همین‌جا نمایش داده می‌شود.");
+      setSubject("");
+      setBody("");
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ارسال ممکن نشد؛ دوباره تلاش کن.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-800 bg-ink2/60 p-5">
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-bold text-slate-400">موضوع</span>
+        <input className="inp" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="مثلاً: ویدیوی جلسهٔ ۳ باز نمی‌شود" />
+      </label>
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-bold text-slate-400">متن پیام</span>
+        <textarea className="inp resize-none" rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder="جزئیات را کامل بنویس تا پشتیبانی سریع‌تر کمک کند." />
+      </label>
+      {error && <p className="text-xs font-bold text-coral">{error}</p>}
+      <button onClick={submit} disabled={sending} className="btn-turq !py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">
+        {sending ? "در حال ارسال…" : "ارسال پیام"} <IcMsg className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { user, logout, setProfile, toast } = useStore();
   const nav = useNavigate();
@@ -186,6 +274,7 @@ export default function Dashboard() {
   const consultationsState = useAsync(() => api.myConsultations(), []);
   const bookingsState = useAsync(() => bookingsApi.myBookings(), []);
   const registrationsState = useAsync(() => bookingsApi.myRegistrations(), []);
+  const ticketsState = useAsync(() => api.myTickets(), []);
   const invoiceState = useAsync(
     () => (invoiceOrderId ? paymentsApi.invoice(invoiceOrderId) : Promise.resolve(null)),
     [invoiceOrderId],
@@ -204,6 +293,7 @@ export default function Dashboard() {
   const consultations = consultationsState.data?.items ?? [];
   const bookings = bookingsState.data?.items ?? [];
   const registrations = registrationsState.data?.items ?? [];
+  const tickets = ticketsState.data?.items ?? [];
 
   const resumePayment = async (order: ApiOrder) => {
     setPayingId(order.id);
@@ -479,6 +569,34 @@ export default function Dashboard() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === "support" && (
+            <div className="space-y-6">
+              <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
+                <div className="mb-4">
+                  <h2 className="font-display text-xl text-slate-100">پیام به پشتیبانی</h2>
+                  <p className="mt-1 text-xs text-slate-500">سؤال‌های فنی، مشکل پرداخت یا درخواست‌های ویژه را همین‌جا بپرس؛ پاسخ در همین صفحه می‌نشیند.</p>
+                </div>
+                <NewTicketForm onDone={() => ticketsState.reload()} />
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-ink2/70 p-6">
+                <h2 className="mb-4 font-display text-xl text-slate-100">پیام‌های من</h2>
+                {ticketsState.loading ? (
+                  <p className="text-sm text-slate-500">در حال بارگذاری…</p>
+                ) : ticketsState.error ? (
+                  <p className="text-sm text-coral">{ticketsState.error}</p>
+                ) : tickets.length === 0 ? (
+                  <p className="rounded-lg bg-ink p-5 text-sm text-slate-500">
+                    هنوز پیامی نداری. سؤالت را از فرم بالا بپرس.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {tickets.map((t) => <TicketCard key={t.id} item={t} />)}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

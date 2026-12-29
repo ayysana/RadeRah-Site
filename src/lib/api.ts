@@ -170,6 +170,12 @@ export const api = {
 
   myConsultations: () => request<{ items: MyConsultation[] }>("/consultations/mine"),
 
+  /** Phase 14: dashboard support tickets. */
+  createTicket: (body: { subject: string; body: string }) =>
+    request<{ ok: true; id: string }>("/support/tickets", { method: "POST", body }),
+
+  myTickets: () => request<{ items: MyTicket[] }>("/support/tickets/mine"),
+
   publicSettings: () => request<{ settings: PublicSettings }>("/settings/public"),
 };
 
@@ -182,6 +188,20 @@ export interface MyConsultation {
     counselorName: string; grade: string; date: string; time: string;
     format: "online" | "inperson"; quotedPrice?: number;
   } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TicketKind = "GENERAL" | "SEMINAR" | "CONSULTATION";
+export type TicketStatus = "NEW" | "READ" | "ANSWERED" | "ARCHIVED";
+
+export interface MyTicket {
+  id: string;
+  kind: TicketKind;
+  status: TicketStatus;
+  subject: string;
+  body: string;
+  reply: string | null;
   createdAt: string;
   updatedAt: string;
 }

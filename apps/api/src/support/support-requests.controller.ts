@@ -8,6 +8,7 @@ import { SupportRequestsService } from './support-requests.service.js';
 import {
   CreateConsultationRequestDto,
   CreateContactMessageDto,
+  CreateTicketDto,
   QuerySupportRequestsDto,
   UpdateSupportRequestDto,
 } from './dto/support-requests.dto.js';
@@ -45,6 +46,29 @@ export class ConsultationsController {
   @Get('mine')
   mine(@CurrentUser() actor: CurrentUserType) {
     return this.support.mine(actor.id);
+  }
+}
+
+/** Phase 14: dashboard support tickets of the signed-in student. */
+@Controller({ path: 'support/tickets', version: '1' })
+@UseGuards(SessionGuard, RolesGuard)
+@Roles(Role.STUDENT)
+export class StudentTicketsController {
+  constructor(private readonly support: SupportRequestsService) {}
+
+  @Post()
+  @HttpCode(200)
+  create(
+    @Body() dto: CreateTicketDto,
+    @CurrentUser() actor: CurrentUserType,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.support.createTicket(dto, actor, request);
+  }
+
+  @Get('mine')
+  mine(@CurrentUser() actor: CurrentUserType) {
+    return this.support.tickets(actor.id);
   }
 }
 
