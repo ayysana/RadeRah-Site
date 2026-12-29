@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -13,7 +12,6 @@ import {
   ConsultationBookingStatus,
   ConsultationFormat,
   ConsultationSlotStatus,
-  CourseField,
 } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
@@ -114,8 +112,6 @@ function serializeBooking(booking: BookingWithRelations) {
  */
 @Injectable()
 export class ConsultationsService {
-  private readonly logger = new Logger(ConsultationsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,

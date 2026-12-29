@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 

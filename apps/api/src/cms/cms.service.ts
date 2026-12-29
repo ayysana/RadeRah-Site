@@ -38,7 +38,7 @@ function normalizeBlocks(input: unknown[]): CmsBlockInput[] {
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') continue;
     const block = raw as Record<string, unknown>;
-    const type = String(block.type ?? '');
+    const type = typeof block.type === 'string' ? block.type : '';
     if (!ALLOWED_TYPES.has(type)) continue;
     const next: CmsBlockInput = { type } as CmsBlockInput;
     const text = clip(block.text, 4_000);

@@ -269,7 +269,7 @@ describe('Consultations & seminars (e2e, real database)', () => {
       .send({ name: 'دکتر بسته', field: 'EXP', price: 200_000 })
       .expect(201);
     const startsAt = new Date(Date.now() + 5 * 86_400_000);
-    const created = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .post(`/api/v1/admin/consultants/${consultant.body.id}/slots`)
       .set(auth(admin))
       .send({ slots: [{ startsAt: startsAt.toISOString(), capacity: 2 }] })

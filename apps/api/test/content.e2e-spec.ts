@@ -165,9 +165,11 @@ describe('Educational files & articles (e2e, real database)', () => {
     expect(download.headers['content-type']).toContain('application/pdf');
     expect(Buffer.from(download.body).equals(PDF)).toBe(true);
 
-    // Tampered signature is rejected.
+    // Tampered signature is rejected. (Corrupt the sig deterministically —
+    // rewriting the URL's last char could leave it unchanged when that hex
+    // digit already is '0', which made this assertion flaky.)
     await request(app.getHttpServer())
-      .get(`${link.body.url.slice(0, -1)}0`)
+      .get(link.body.url.replace('sig=', 'sig=0'))
       .expect(403);
   });
 

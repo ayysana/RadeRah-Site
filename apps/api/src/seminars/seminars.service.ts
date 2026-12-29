@@ -10,7 +10,6 @@ import { PaymentsService } from '../payments/payments.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import { slugify } from '../common/slug.js';
 import {
-  CourseField,
   SeminarRegistrationStatus,
   SeminarStatus,
 } from '../generated/prisma/enums.js';
