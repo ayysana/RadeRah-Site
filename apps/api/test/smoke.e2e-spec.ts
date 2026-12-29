@@ -70,6 +70,11 @@ describe('Server smoke (real process, real HTTP)', () => {
         APP_SECRET: process.env.APP_SECRET!,
         OTP_DELIVERY: 'none',
         CORS_ORIGIN: ORIGIN,
+        // Production smoke run: payments stay disabled until real
+        // gateway credentials + eNAMAD approval exist.
+        PAYMENT_ENABLED: 'false',
+        PAYMENT_GATEWAY: 'none',
+        SPOTPLAYER_ENABLED: 'false',
         TMPDIR: mkdtempSync(join(tmpdir(), 'raderah-smoke-')),
       },
       stdio: ['ignore', 'pipe', 'pipe'],

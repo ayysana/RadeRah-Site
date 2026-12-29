@@ -35,11 +35,16 @@ export const SESSION_EXPIRED_EVENT = "raderah:session-expired";
 
 export async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<T> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = {
     "X-Requested-With": "XMLHttpRequest",
+    ...(options.headers ?? {}),
   };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") {

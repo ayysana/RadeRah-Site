@@ -5,8 +5,9 @@
 //          lesson progress and course reviews.
 // Phase 3: SpotPlayer DRM video licenses per student per course.
 // Phase 4: educational files (S3-compatible storage) and articles.
+// Phase 5: orders, payments, refunds and invoices.
 //
-// Later phases add payments, notifications and system settings.
+// Later phases add notifications and system settings.
 
 generator client {
   provider = "prisma-client"
@@ -70,6 +71,28 @@ enum FileAccess {
   ENROLLED
 }
 
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  INITIATED
+  VERIFIED
+  FAILED
+  REFUNDED
+  CANCELED
+}
+
+enum RefundStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
 model User {
   id        String     @id @default(cuid())
   email     String?    @unique
@@ -123,6 +146,10 @@ model User {
   // --- Phase 4: content ---
   uploadedFiles EducationalFile[] @relation("FileUploader")
   articles      Article[]         @relation("ArticleAuthor")
+
+  // --- Phase 5: payments ---
+  orders            Order[]
+  refundsRequested  Refund[]      @relation("RefundRequester")
 
   @@index([role])
   @@map("users")
@@ -268,6 +295,7 @@ model Course {
   spotplayerCourseId String?
   spotplayerLicenses SpotPlayerLicense[]
   educationalFiles EducationalFile[]
+  orderItems     OrderItem[]
 
   @@index([status, field])
   @@index([categoryId])
@@ -476,4 +504,106 @@ model Article {
   @@index([status, publishedAt])
   @@index([categoryId])
   @@map("articles")
+}
+
+// ========================== Phase 5: payments ==========================
+
+// A purchase order. Prices are always recomputed from the database at
+// creation time and frozen on the order (and its items) so later catalog
+// price changes never alter an existing order.
+model Order {
+  id             String      @id @default(cuid())
+  orderNumber    String      @unique
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  status         OrderStatus @default(PENDING)
+  subtotal       Int
+  discount       Int         @default(0)
+  total          Int
+  currency       String      @default("IRT")
+  paymentMethod  String?
+  idempotencyKey String?     @unique
+  paidAt         DateTime?
+  expiresAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  items    OrderItem[]
+  payments Payment[]
+  invoice  Invoice?
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseId  String?
+  course    Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  title     String
+  unitPrice Int
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([courseId])
+  @@map("order_items")
+}
+
+// One payment attempt against an order. `authority` is the gateway-issued
+// payment reference (Zarinpal Authority / IDPay id) and is unique so a
+// callback can always be resolved back to exactly one attempt.
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  gateway        String
+  authority      String?       @unique
+  redirectUrl    String?
+  refId          String?
+  amount         Int
+  status         PaymentStatus @default(INITIATED)
+  idempotencyKey String?       @unique
+  callbackPayload Json?
+  errorCode      String?
+  errorMessage   String?
+  verifiedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  refunds Refund[]
+
+  @@index([orderId])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model Refund {
+  id            String       @id @default(cuid())
+  paymentId     String
+  payment       Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  amount        Int
+  reason        String?
+  status        RefundStatus @default(COMPLETED)
+  requestedById String?
+  requestedBy   User?        @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt     DateTime     @default(now())
+
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+// Immutable snapshot of a paid order, issued once the payment is verified.
+model Invoice {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  invoiceNumber String   @unique
+  issuedAt      DateTime @default(now())
+  snapshot      Json
+
+  @@map("invoices")
 }

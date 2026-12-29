@@ -14,3 +14,8 @@ process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
 process.env.APP_SECRET = 'test-secret-3f9a2c8e71b64d05a9f6c7e2b1d840a6';
 process.env.OTP_DELIVERY = 'none';
 process.env.PORT = '4000';
+// Payments run against the deterministic mock gateway in tests. The mock is
+// rejected by environment validation in production; suites that need the
+// disabled path override PAYMENT_GATEWAY_CLIENT with DisabledGateway.
+process.env.PAYMENT_ENABLED = 'true';
+process.env.PAYMENT_GATEWAY = 'mock';

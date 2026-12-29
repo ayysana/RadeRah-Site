@@ -1,0 +1,1232 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { randomBytes } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditService } from '../common/audit/audit.service.js';
+import { paginate, pageOptions } from '../common/pagination.js';
+import {
+  CourseStatus,
+  EnrollmentStatus,
+  OrderStatus,
+  PaymentStatus,
+  RefundStatus,
+  SpotPlayerLicenseStatus,
+} from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { EnvironmentVariables } from '../config/env.validation.js';
+import { SpotplayerService } from '../spotplayer/spotplayer.service.js';
+import {
+  PAYMENT_GATEWAY_CLIENT,
+  type PaymentGateway,
+} from './gateways/payment-gateway.js';
+import type {
+  CreateOrderDto,
+  QueryOrdersDto,
+  QueryPaymentsDto,
+  RefundPaymentDto,
+} from './dto/payment.dto.js';
+
+const ORDER_INCLUDE = {
+  items: { orderBy: { createdAt: 'asc' } },
+  payments: { orderBy: { createdAt: 'desc' } },
+  invoice: true,
+} satisfies Prisma.OrderInclude;
+
+const ORDER_ADMIN_INCLUDE = {
+  ...ORDER_INCLUDE,
+  user: {
+    select: { id: true, firstName: true, lastName: true, phone: true, email: true },
+  },
+} satisfies Prisma.OrderInclude;
+
+const PAYMENT_ADMIN_INCLUDE = {
+  order: {
+    select: {
+      id: true,
+      orderNumber: true,
+      userId: true,
+      status: true,
+      total: true,
+      user: {
+        select: { id: true, firstName: true, lastName: true, phone: true, email: true },
+      },
+    },
+  },
+  refunds: { orderBy: { createdAt: 'desc' } },
+} satisfies Prisma.PaymentInclude;
+
+type OrderWithRelations = Prisma.OrderGetPayload<{
+  include: typeof ORDER_INCLUDE;
+}>;
+type OrderAdminRow = Prisma.OrderGetPayload<{
+  include: typeof ORDER_ADMIN_INCLUDE;
+}>;
+type PaymentRow = Prisma.PaymentGetPayload<Record<string, never>>;
+type PaymentAdminRow = Prisma.PaymentGetPayload<{
+  include: typeof PAYMENT_ADMIN_INCLUDE;
+}>;
+
+interface InvoiceItemSnapshot {
+  courseId: string | null;
+  title: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+function parseDate(value: string | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly audit: AuditService,
+    private readonly spotplayer: SpotplayerService,
+    @Inject(PAYMENT_GATEWAY_CLIENT)
+    private readonly gateway: PaymentGateway,
+  ) {}
+
+  /* ============================== status ============================== */
+
+  status() {
+    const enabled = this.isPaymentEnabled();
+    const gateway = this.config.get('PAYMENT_GATEWAY', { infer: true });
+    return {
+      enabled,
+      gateway: enabled ? gateway : 'none',
+      currency: 'IRT',
+    };
+  }
+
+  /* ============================== orders ============================== */
+
+  async createOrder(
+    userId: string,
+    dto: CreateOrderDto,
+    rawIdempotencyKey?: string,
+  ) {
+    const idempotencyKey = this.normalizeIdempotencyKey(rawIdempotencyKey);
+    if (idempotencyKey) {
+      const existing = await this.prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: ORDER_INCLUDE,
+      });
+      if (existing) {
+        if (existing.userId !== userId) {
+          throw new ConflictException('کلید یکتای سفارش قبلاً استفاده شده است.');
+        }
+        return this.serializeOrder(existing);
+      }
+    }
+
+    const courseIds = [...new Set(dto.courseIds.map((id) => id.trim()).filter(Boolean))];
+    if (courseIds.length === 0) {
+      throw new BadRequestException('حداقل یک دوره باید انتخاب شود.');
+    }
+
+    const courses = await this.prisma.course.findMany({
+      where: { id: { in: courseIds }, status: CourseStatus.PUBLISHED },
+      select: { id: true, title: true, price: true, slug: true },
+    });
+    if (courses.length !== courseIds.length) {
+      throw new NotFoundException(
+        'یکی از دوره‌های انتخاب‌شده یافت نشد یا در حال حاضر منتشر نشده است.',
+      );
+    }
+
+    const activeEnrollments = await this.prisma.enrollment.findMany({
+      where: {
+        userId,
+        courseId: { in: courseIds },
+        status: EnrollmentStatus.ACTIVE,
+      },
+      select: { courseId: true },
+    });
+    if (activeEnrollments.length > 0) {
+      throw new ConflictException(
+        'در حال حاضر در یکی از دوره‌های انتخابی ثبت‌نام کرده‌ای.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { firstName: true, lastName: true, phone: true, email: true },
+    });
+
+    const subtotal = courses.reduce((sum, course) => sum + course.price, 0);
+    const discount = 0;
+    const total = Math.max(subtotal - discount, 0);
+    const orderNumber = await this.generateOrderNumber();
+    const ttlMinutes = this.config.get('PAYMENT_ORDER_TTL_MINUTES', { infer: true });
+    const expiresAt =
+      total > 0 ? new Date(Date.now() + ttlMinutes * 60_000) : null;
+    const items: InvoiceItemSnapshot[] = courses.map((course) => ({
+      courseId: course.id,
+      title: course.title,
+      unitPrice: course.price,
+      quantity: 1,
+    }));
+
+    const createdId = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.order.create({
+        data: {
+          orderNumber,
+          userId,
+          status: total === 0 ? OrderStatus.PAID : OrderStatus.PENDING,
+          subtotal,
+          discount,
+          total,
+          currency: 'IRT',
+          idempotencyKey,
+          paidAt: total === 0 ? new Date() : null,
+          expiresAt,
+          items: {
+            create: courses.map((course) => ({
+              courseId: course.id,
+              title: course.title,
+              unitPrice: course.price,
+              quantity: 1,
+            })),
+          },
+        },
+        include: ORDER_INCLUDE,
+      });
+
+      // A zero-total order (free course) completes immediately: grant access
+      // and issue the invoice inside the same transaction.
+      if (total === 0) {
+        for (const course of courses) {
+          await tx.enrollment.upsert({
+            where: { userId_courseId: { userId, courseId: course.id } },
+            create: {
+              userId,
+              courseId: course.id,
+              status: EnrollmentStatus.ACTIVE,
+              source: 'PURCHASE',
+            },
+            update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
+          });
+        }
+        await tx.invoice.create({
+          data: {
+            orderId: created.id,
+            invoiceNumber: `INV-${orderNumber}`,
+            snapshot: this.buildInvoiceSnapshot({
+              orderNumber,
+              user,
+              items,
+              subtotal,
+              discount,
+              total,
+              payment: null,
+            }) as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return created.id;
+    });
+
+    // Re-read so the response reflects rows created inside the transaction
+    // (e.g. the invoice of a zero-total order).
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: createdId },
+      include: ORDER_INCLUDE,
+    });
+
+    if (total === 0) {
+      for (const course of courses) {
+        await this.safeEnsureLicense(userId, course.id);
+      }
+    }
+
+    await this.audit.record('order.created', {
+      userId,
+      entityType: 'order',
+      entityId: order.id,
+      metadata: { orderNumber, total, courseIds },
+    });
+
+    return this.serializeOrder(order);
+  }
+
+  async listMyOrders(userId: string, query: QueryOrdersDto) {
+    const options = pageOptions(query.page, query.limit);
+    const where: Prisma.OrderWhereInput = { userId };
+    if (query.status && this.isOrderStatus(query.status)) {
+      where.status = query.status;
+    }
+    const [total, items] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: options.skip,
+        take: options.take,
+        include: ORDER_INCLUDE,
+      }),
+    ]);
+    return paginate(items.map((order) => this.serializeOrder(order)), total, options);
+  }
+
+  async getOrder(userId: string, role: string, id: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: ORDER_INCLUDE,
+    });
+    if (!order) throw new NotFoundException('سفارش یافت نشد.');
+    const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN';
+    if (order.userId !== userId && !isAdmin) {
+      throw new NotFoundException('سفارش یافت نشد.');
+    }
+    return this.serializeOrder(order);
+  }
+
+  async cancelOrder(userId: string, id: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id, userId },
+      include: ORDER_INCLUDE,
+    });
+    if (!order) throw new NotFoundException('سفارش یافت نشد.');
+    if (order.status === OrderStatus.PAID) {
+      throw new ConflictException('سفارش پرداخت‌شده قابل لغو نیست.');
+    }
+    if (order.status === OrderStatus.REFUNDED) {
+      throw new ConflictException('سفارش بازگشت‌خورده قابل لغو نیست.');
+    }
+    if (order.status === OrderStatus.CANCELED) {
+      return this.serializeOrder(order);
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.payment.updateMany({
+        where: { orderId: order.id, status: PaymentStatus.INITIATED },
+        data: { status: PaymentStatus.CANCELED, errorMessage: 'order_canceled' },
+      });
+      return tx.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.CANCELED },
+        include: ORDER_INCLUDE,
+      });
+    });
+    await this.audit.record('order.canceled', {
+      userId,
+      entityType: 'order',
+      entityId: order.id,
+    });
+    return this.serializeOrder(updated);
+  }
+
+  /* ============================== payments ============================== */
+
+  async initiatePayment(
+    userId: string,
+    orderId: string,
+    rawIdempotencyKey?: string,
+  ) {
+    if (!this.isPaymentEnabled()) {
+      throw new ServiceUnavailableException(
+        'درگاه پرداخت هنوز فعال نشده است. به‌زودی امکان پرداخت آنلاین فراهم می‌شود.',
+      );
+    }
+
+    const idempotencyKey = this.normalizeIdempotencyKey(rawIdempotencyKey);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+      include: ORDER_INCLUDE,
+    });
+    if (!order) throw new NotFoundException('سفارش یافت نشد.');
+    if (order.status === OrderStatus.PAID) {
+      throw new ConflictException('این سفارش قبلاً پرداخت شده است.');
+    }
+    if (
+      order.status === OrderStatus.CANCELED ||
+      order.status === OrderStatus.REFUNDED
+    ) {
+      throw new BadRequestException('این سفارش قابل پرداخت نیست.');
+    }
+    if (order.expiresAt && order.expiresAt.getTime() < Date.now()) {
+      await this.prisma.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.FAILED },
+      });
+      throw new BadRequestException(
+        'مهلت پرداخت این سفارش تمام شده است؛ لطفاً سفارش جدیدی ایجاد کن.',
+      );
+    }
+    if (order.total <= 0) {
+      throw new BadRequestException('این سفارش نیازی به پرداخت ندارد.');
+    }
+
+    if (idempotencyKey) {
+      const existing = await this.prisma.payment.findUnique({
+        where: { idempotencyKey },
+      });
+      if (existing) {
+        if (existing.orderId !== order.id) {
+          throw new ConflictException('کلید یکتای پرداخت قبلاً برای سفارش دیگری استفاده شده است.');
+        }
+        if (
+          existing.status === PaymentStatus.INITIATED &&
+          existing.redirectUrl &&
+          existing.authority
+        ) {
+          return {
+            paymentId: existing.id,
+            authority: existing.authority,
+            redirectUrl: existing.redirectUrl,
+            amount: existing.amount,
+          };
+        }
+        // A failed attempt released its key so the customer can retry.
+        if (existing.status === PaymentStatus.FAILED) {
+          await this.prisma.payment.update({
+            where: { id: existing.id },
+            data: { idempotencyKey: null },
+          });
+        }
+      }
+    }
+
+    const gateway = this.gateway;
+    const baseUrl = this.config
+      .get('PAYMENT_CALLBACK_BASE_URL', { infer: true })
+      .replace(/\/+$/, '');
+    const callbackUrl = `${baseUrl}/api/v1/payments/callback/${gateway.name}`;
+
+    const payment = await this.prisma.payment.create({
+      data: {
+        orderId: order.id,
+        gateway: gateway.name,
+        amount: order.total,
+        status: PaymentStatus.INITIATED,
+        idempotencyKey,
+      },
+    });
+
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { phone: true, email: true },
+      });
+      const created = await gateway.createPayment({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        amount: order.total,
+        description: `پرداخت سفارش ${order.orderNumber} — رَدِ راه`,
+        callbackUrl,
+        mobile: user?.phone ?? undefined,
+        email: user?.email ?? undefined,
+      });
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { authority: created.authority, redirectUrl: created.redirectUrl },
+      });
+      await this.prisma.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.PENDING, paymentMethod: gateway.name },
+      });
+      await this.audit.record('payment.initiated', {
+        userId,
+        entityType: 'payment',
+        entityId: payment.id,
+        metadata: { orderId: order.id, amount: order.total, gateway: gateway.name },
+      });
+      return {
+        paymentId: payment.id,
+        authority: created.authority,
+        redirectUrl: created.redirectUrl,
+        amount: order.total,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message.slice(0, 500) : 'gateway_error';
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: PaymentStatus.FAILED,
+          errorCode: 'gateway_error',
+          errorMessage: message,
+        },
+      });
+      this.logger.warn(
+        `Payment initiation failed for order=${order.orderNumber}: ${message}`,
+      );
+      throw new BadGatewayException(
+        'اتصال به درگاه پرداخت ناموفق بود. لطفاً چند دقیقه بعد دوباره تلاش کن.',
+      );
+    }
+  }
+
+  /**
+   * Handles the browser redirect from the gateway. Idempotent: repeated
+   * callbacks for an already-verified payment return the success result
+   * without re-verifying or re-granting access. The amount is always read
+   * from the stored Payment row — never from the callback query.
+   */
+  async handleCallback(
+    gatewayName: string,
+    query: Record<string, unknown>,
+  ): Promise<string> {
+    const gateway = this.gateway;
+    if (gateway.name !== gatewayName) {
+      return this.buildResultUrl({ status: 'failed', reason: 'gateway_mismatch' });
+    }
+
+    const parsed = gateway.parseCallback(query);
+    if (!parsed.authority) {
+      return this.buildResultUrl({ status: 'failed', reason: 'missing_authority' });
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { authority: parsed.authority },
+      include: { order: { include: { items: true } } },
+    });
+    if (!payment) {
+      return this.buildResultUrl({ status: 'failed', reason: 'not_found' });
+    }
+    const orderNumber = payment.order.orderNumber;
+
+    if (payment.status === PaymentStatus.VERIFIED) {
+      return this.buildResultUrl({
+        status: 'success',
+        order: orderNumber,
+        ref: payment.refId ?? undefined,
+      });
+    }
+    if (payment.status !== PaymentStatus.INITIATED) {
+      return this.buildResultUrl({
+        status: 'failed',
+        order: orderNumber,
+        reason: 'already_finalized',
+      });
+    }
+    if (payment.order.status === OrderStatus.PAID) {
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { status: PaymentStatus.CANCELED, errorMessage: 'order_already_paid' },
+      });
+      return this.buildResultUrl({ status: 'success', order: orderNumber });
+    }
+
+    if (parsed.canceled) {
+      await this.failPayment(
+        payment,
+        payment.order.userId,
+        'callback_canceled',
+        'پرداخت توسط کاربر لغو شد.',
+      );
+      return this.buildResultUrl({
+        status: 'failed',
+        order: orderNumber,
+        reason: 'canceled',
+      });
+    }
+
+    let result;
+    try {
+      result = await gateway.verifyPayment({
+        authority: parsed.authority,
+        amount: payment.amount,
+        orderNumber,
+      });
+    } catch (error) {
+      // A network failure does not prove the payment failed — leave the
+      // attempt INITIATED so the gateway's retry callback can verify it.
+      this.logger.warn(
+        `Payment verification unreachable for ${orderNumber}: ${String(error)}`,
+      );
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { errorMessage: 'verify_unreachable' },
+      });
+      return this.buildResultUrl({
+        status: 'failed',
+        order: orderNumber,
+        reason: 'verify_unreachable',
+      });
+    }
+
+    if (!result.ok) {
+      await this.failPayment(
+        payment,
+        payment.order.userId,
+        result.code ?? 'verify_failed',
+        result.message ?? 'تأیید پرداخت ناموفق بود.',
+      );
+      return this.buildResultUrl({
+        status: 'failed',
+        order: orderNumber,
+        reason: 'verify_failed',
+      });
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payment.order.userId },
+      select: { firstName: true, lastName: true, phone: true, email: true },
+    });
+
+    const paid = await this.prisma.$transaction(async (tx) => {
+      // Re-read inside the transaction so two concurrent callbacks cannot
+      // both grant access or issue duplicate invoices.
+      const fresh = await tx.payment.findUnique({ where: { id: payment.id } });
+      if (!fresh || fresh.status !== PaymentStatus.INITIATED) {
+        return false;
+      }
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: PaymentStatus.VERIFIED,
+          refId: result.refId ?? null,
+          verifiedAt: new Date(),
+          callbackPayload: this.safeCallbackPayload(query),
+        },
+      });
+      await tx.order.update({
+        where: { id: payment.orderId },
+        data: {
+          status: OrderStatus.PAID,
+          paidAt: new Date(),
+          paymentMethod: gateway.name,
+        },
+      });
+      for (const item of payment.order.items) {
+        if (!item.courseId) continue;
+        await tx.enrollment.upsert({
+          where: {
+            userId_courseId: {
+              userId: payment.order.userId,
+              courseId: item.courseId,
+            },
+          },
+          create: {
+            userId: payment.order.userId,
+            courseId: item.courseId,
+            status: EnrollmentStatus.ACTIVE,
+            source: 'PURCHASE',
+          },
+          update: { status: EnrollmentStatus.ACTIVE, source: 'PURCHASE' },
+        });
+      }
+      await tx.invoice.upsert({
+        where: { orderId: payment.orderId },
+        create: {
+          orderId: payment.orderId,
+          invoiceNumber: `INV-${orderNumber}`,
+          snapshot: this.buildInvoiceSnapshot({
+            orderNumber,
+            user,
+            items: payment.order.items.map((item) => ({
+              courseId: item.courseId,
+              title: item.title,
+              unitPrice: item.unitPrice,
+              quantity: item.quantity,
+            })),
+            subtotal: payment.order.subtotal,
+            discount: payment.order.discount,
+            total: payment.order.total,
+            payment: {
+              gateway: gateway.name,
+              refId: result.refId ?? null,
+              verifiedAt: new Date().toISOString(),
+            },
+          }) as unknown as Prisma.InputJsonValue,
+        },
+        update: {},
+      });
+      return true;
+    });
+
+    if (paid) {
+      for (const item of payment.order.items) {
+        if (item.courseId) {
+          await this.safeEnsureLicense(payment.order.userId, item.courseId);
+        }
+      }
+      await this.audit.record('payment.verified', {
+        userId: payment.order.userId,
+        entityType: 'payment',
+        entityId: payment.id,
+        metadata: {
+          orderId: payment.orderId,
+          amount: payment.amount,
+          gateway: gateway.name,
+        },
+      });
+    }
+
+    return this.buildResultUrl({
+      status: 'success',
+      order: orderNumber,
+      ref: result.refId ?? undefined,
+    });
+  }
+
+  async listMyPayments(userId: string) {
+    const payments = await this.prisma.payment.findMany({
+      where: { order: { userId } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        order: { select: { id: true, orderNumber: true, status: true, total: true } },
+      },
+    });
+    return payments.map((payment) => ({
+      ...this.serializePayment(payment),
+      order: payment.order,
+    }));
+  }
+
+  /* ============================== invoices ============================== */
+
+  async listMyInvoices(userId: string) {
+    const invoices = await this.prisma.invoice.findMany({
+      where: { order: { userId } },
+      orderBy: { issuedAt: 'desc' },
+      take: 100,
+      include: {
+        order: { select: { id: true, orderNumber: true, status: true, total: true } },
+      },
+    });
+    return invoices.map((invoice) => ({
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      issuedAt: invoice.issuedAt,
+      order: invoice.order,
+      snapshot: invoice.snapshot,
+    }));
+  }
+
+  async getInvoice(userId: string, role: string, orderId: string) {
+    const invoice = await this.prisma.invoice.findUnique({
+      where: { orderId },
+      include: {
+        order: {
+          select: { id: true, orderNumber: true, userId: true, status: true, total: true },
+        },
+      },
+    });
+    if (!invoice) throw new NotFoundException('فاکتوری برای این سفارش صادر نشده است.');
+    const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN';
+    if (invoice.order.userId !== userId && !isAdmin) {
+      throw new NotFoundException('فاکتور یافت نشد.');
+    }
+    return {
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      issuedAt: invoice.issuedAt,
+      orderId: invoice.orderId,
+      orderNumber: invoice.order.orderNumber,
+      snapshot: invoice.snapshot,
+    };
+  }
+
+  /* ============================== admin ============================== */
+
+  async adminListOrders(query: QueryOrdersDto) {
+    const options = pageOptions(query.page, query.limit);
+    const where: Prisma.OrderWhereInput = {};
+    if (query.status && this.isOrderStatus(query.status)) {
+      where.status = query.status;
+    }
+    if (query.userId) where.userId = query.userId;
+    if (query.search?.trim()) {
+      const search = query.search.trim();
+      where.OR = [
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { user: { phone: { contains: search } } },
+        { user: { email: { contains: search, mode: 'insensitive' } } },
+        { user: { firstName: { contains: search, mode: 'insensitive' } } },
+        { user: { lastName: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+    const from = parseDate(query.from);
+    const to = parseDate(query.to);
+    if (from || to) {
+      where.createdAt = {
+        ...(from ? { gte: from } : {}),
+        ...(to ? { lte: to } : {}),
+      };
+    }
+    const [total, items] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: options.skip,
+        take: options.take,
+        include: ORDER_ADMIN_INCLUDE,
+      }),
+    ]);
+    return paginate(items.map((order) => this.serializeAdminOrder(order)), total, options);
+  }
+
+  async adminGetOrder(id: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: ORDER_ADMIN_INCLUDE,
+    });
+    if (!order) throw new NotFoundException('سفارش یافت نشد.');
+    return this.serializeAdminOrder(order);
+  }
+
+  async adminListPayments(query: QueryPaymentsDto) {
+    const options = pageOptions(query.page, query.limit);
+    const where: Prisma.PaymentWhereInput = {};
+    if (query.status && this.isPaymentStatus(query.status)) {
+      where.status = query.status;
+    }
+    if (query.gateway) where.gateway = query.gateway;
+    if (query.userId) where.order = { userId: query.userId };
+    if (query.search?.trim()) {
+      const search = query.search.trim();
+      where.OR = [
+        { authority: { contains: search, mode: 'insensitive' } },
+        { refId: { contains: search, mode: 'insensitive' } },
+        { order: { orderNumber: { contains: search, mode: 'insensitive' } } },
+        { order: { user: { phone: { contains: search } } } },
+      ];
+    }
+    const from = parseDate(query.from);
+    const to = parseDate(query.to);
+    if (from || to) {
+      where.createdAt = {
+        ...(from ? { gte: from } : {}),
+        ...(to ? { lte: to } : {}),
+      };
+    }
+    const [total, items] = await Promise.all([
+      this.prisma.payment.count({ where }),
+      this.prisma.payment.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: options.skip,
+        take: options.take,
+        include: PAYMENT_ADMIN_INCLUDE,
+      }),
+    ]);
+    return paginate(items.map((payment) => this.serializeAdminPayment(payment)), total, options);
+  }
+
+  async refundPayment(
+    paymentId: string,
+    dto: RefundPaymentDto,
+    actorId: string,
+  ) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { order: { include: { items: true } } },
+    });
+    if (!payment) throw new NotFoundException('پرداخت یافت نشد.');
+    if (payment.status !== PaymentStatus.VERIFIED) {
+      throw new BadRequestException(
+        'فقط پرداخت‌های تأییدشده قابل بازگشت وجه هستند.',
+      );
+    }
+    const amount = dto.amount ?? payment.amount;
+    if (amount <= 0 || amount > payment.amount) {
+      throw new BadRequestException('مبلغ بازگشت وجه نامعتبر است.');
+    }
+    const revokeAccess = dto.revokeAccess ?? true;
+    const courseIds = payment.order.items
+      .map((item) => item.courseId)
+      .filter((id): id is string => Boolean(id));
+
+    const licenses = revokeAccess && courseIds.length
+      ? await this.prisma.spotPlayerLicense.findMany({
+          where: {
+            userId: payment.order.userId,
+            courseId: { in: courseIds },
+            status: SpotPlayerLicenseStatus.ACTIVE,
+          },
+          select: { id: true },
+        })
+      : [];
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.refund.create({
+        data: {
+          paymentId,
+          amount,
+          reason: dto.reason ?? null,
+          status: RefundStatus.COMPLETED,
+          requestedById: actorId,
+        },
+      });
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: { status: PaymentStatus.REFUNDED },
+      });
+      await tx.order.update({
+        where: { id: payment.orderId },
+        data: { status: OrderStatus.REFUNDED },
+      });
+      if (revokeAccess && courseIds.length) {
+        await tx.enrollment.updateMany({
+          where: {
+            userId: payment.order.userId,
+            courseId: { in: courseIds },
+            source: 'PURCHASE',
+          },
+          data: { status: EnrollmentStatus.REVOKED },
+        });
+        await tx.spotPlayerLicense.updateMany({
+          where: {
+            userId: payment.order.userId,
+            courseId: { in: courseIds },
+            status: SpotPlayerLicenseStatus.ACTIVE,
+          },
+          data: { status: SpotPlayerLicenseStatus.REVOKED, revokedAt: new Date() },
+        });
+      }
+    });
+
+    // Best-effort revocation on the SpotPlayer side; local access is
+    // already revoked above, so a provider outage cannot block the refund.
+    for (const license of licenses) {
+      try {
+        await this.spotplayer.revokeLicense(license.id, actorId);
+      } catch (error) {
+        this.logger.warn(
+          `SpotPlayer revocation failed for license=${license.id}: ${String(error)}`,
+        );
+      }
+    }
+
+    await this.audit.record('payment.refunded', {
+      userId: actorId,
+      entityType: 'payment',
+      entityId: paymentId,
+      metadata: {
+        orderId: payment.orderId,
+        amount,
+        revokeAccess,
+        partial: amount < payment.amount,
+      },
+    });
+
+    return this.adminGetPayment(paymentId);
+  }
+
+  async adminGetPayment(id: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: PAYMENT_ADMIN_INCLUDE,
+    });
+    if (!payment) throw new NotFoundException('پرداخت یافت نشد.');
+    return this.serializeAdminPayment(payment);
+  }
+
+  async paymentReports() {
+    const since = new Date(Date.now() - 29 * 86_400_000);
+    since.setHours(0, 0, 0, 0);
+    const [paidAgg, refundAgg, statusGroups, verifiedRecent, gatewayGroups, pendingOrders] =
+      await Promise.all([
+        this.prisma.payment.aggregate({
+          where: { status: PaymentStatus.VERIFIED },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.refund.aggregate({
+          where: { status: RefundStatus.COMPLETED },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.payment.groupBy({
+          by: ['status'],
+          _count: { _all: true },
+        }),
+        this.prisma.payment.findMany({
+          where: {
+            status: PaymentStatus.VERIFIED,
+            verifiedAt: { gte: since },
+          },
+          select: { amount: true, verifiedAt: true },
+        }),
+        this.prisma.payment.groupBy({
+          by: ['gateway'],
+          where: { status: PaymentStatus.VERIFIED },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.order.count({ where: { status: OrderStatus.PENDING } }),
+      ]);
+
+    const byStatus: Record<string, number> = {};
+    for (const group of statusGroups) {
+      byStatus[group.status] = group._count._all;
+    }
+
+    const dailyMap = new Map<string, { amount: number; count: number }>();
+    for (const payment of verifiedRecent) {
+      const date = (payment.verifiedAt ?? new Date()).toISOString().slice(0, 10);
+      const entry = dailyMap.get(date) ?? { amount: 0, count: 0 };
+      entry.amount += payment.amount;
+      entry.count += 1;
+      dailyMap.set(date, entry);
+    }
+    const daily = [...dailyMap.entries()]
+      .map(([date, value]) => ({ date, ...value }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    return {
+      totals: {
+        paidAmount: paidAgg._sum.amount ?? 0,
+        paidCount: paidAgg._count._all,
+        refundedAmount: refundAgg._sum.amount ?? 0,
+        refundedCount: refundAgg._count._all,
+        pendingOrders,
+        failedPayments: byStatus.FAILED ?? 0,
+        initiatedPayments: byStatus.INITIATED ?? 0,
+      },
+      byStatus,
+      byGateway: gatewayGroups.map((group) => ({
+        gateway: group.gateway,
+        amount: group._sum.amount ?? 0,
+        count: group._count._all,
+      })),
+      daily,
+    };
+  }
+
+  /* ============================== helpers ============================== */
+
+  private async failPayment(
+    payment: { id: string; orderId: string },
+    userId: string,
+    code: string,
+    message: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const fresh = await tx.payment.findUnique({ where: { id: payment.id } });
+      if (!fresh || fresh.status !== PaymentStatus.INITIATED) return;
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: PaymentStatus.FAILED,
+          errorCode: code.slice(0, 100),
+          errorMessage: message.slice(0, 500),
+        },
+      });
+      const verifiedCount = await tx.payment.count({
+        where: { orderId: payment.orderId, status: PaymentStatus.VERIFIED },
+      });
+      if (verifiedCount === 0) {
+        await tx.order.update({
+          where: { id: payment.orderId },
+          data: { status: OrderStatus.FAILED },
+        });
+      }
+    });
+    await this.audit.record('payment.failed', {
+      userId,
+      entityType: 'payment',
+      entityId: payment.id,
+      metadata: { orderId: payment.orderId, code },
+    });
+  }
+
+  private async safeEnsureLicense(userId: string, courseId: string): Promise<void> {
+    try {
+      await this.spotplayer.ensureLicenseForEnrollment(userId, courseId);
+    } catch (error) {
+      this.logger.warn(
+        `SpotPlayer license pre-issuance failed for user=${userId} course=${courseId}: ${String(error)}`,
+      );
+    }
+  }
+
+  private async generateOrderNumber(): Promise<string> {
+    const now = new Date();
+    const datePart = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const suffix = randomBytes(3).toString('hex').toUpperCase();
+      const orderNumber = `RD-${datePart}-${suffix}`;
+      const exists = await this.prisma.order.findUnique({
+        where: { orderNumber },
+        select: { id: true },
+      });
+      if (!exists) return orderNumber;
+    }
+    throw new Error('Could not generate a unique order number');
+  }
+
+  private normalizeIdempotencyKey(value?: string): string | null {
+    if (!value) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.length > 120) {
+      throw new BadRequestException('کلید یکتا بیش از حد طولانی است.');
+    }
+    return trimmed;
+  }
+
+  private buildInvoiceSnapshot(input: {
+    orderNumber: string;
+    user: {
+      firstName: string | null;
+      lastName: string | null;
+      phone: string | null;
+      email: string | null;
+    } | null;
+    items: InvoiceItemSnapshot[];
+    subtotal: number;
+    discount: number;
+    total: number;
+    payment: { gateway: string; refId: string | null; verifiedAt: string } | null;
+  }) {
+    const name = [input.user?.firstName, input.user?.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return {
+      orderNumber: input.orderNumber,
+      issuedAt: new Date().toISOString(),
+      buyer: {
+        name: name || null,
+        phone: input.user?.phone ?? null,
+        email: input.user?.email ?? null,
+      },
+      items: input.items,
+      subtotal: input.subtotal,
+      discount: input.discount,
+      total: input.total,
+      currency: 'IRT',
+      payment: input.payment,
+    };
+  }
+
+  private safeCallbackPayload(query: Record<string, unknown>): Prisma.InputJsonValue {
+    const payload: Record<string, string> = {};
+    for (const [key, value] of Object.entries(query)) {
+      if (typeof value === 'string') payload[key] = value.slice(0, 200);
+      else if (typeof value === 'number' || typeof value === 'boolean') {
+        payload[key] = String(value);
+      }
+    }
+    return payload;
+  }
+
+  private buildResultUrl(params: Record<string, string | undefined>): string {
+    const base = this.config.get('PAYMENT_RESULT_URL', { infer: true });
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '') search.set(key, value);
+    }
+    const qs = search.toString();
+    const hashIndex = base.indexOf('#');
+    if (hashIndex >= 0) {
+      const before = base.slice(0, hashIndex);
+      const hash = base.slice(hashIndex + 1);
+      const separator = hash.includes('?') ? '&' : '?';
+      return `${before}#${hash}${separator}${qs}`;
+    }
+    const separator = base.includes('?') ? '&' : '?';
+    return `${base}${separator}${qs}`;
+  }
+
+  private isOrderStatus(value: string): value is OrderStatus {
+    return Object.values(OrderStatus).includes(value as OrderStatus);
+  }
+
+  /**
+   * Payments are live only when the master switch is on AND a real gateway
+   * client is configured. A disabled/missing gateway always answers 503.
+   */
+  private isPaymentEnabled(): boolean {
+    return (
+      this.config.get('PAYMENT_ENABLED', { infer: true }) &&
+      this.gateway.name !== 'none'
+    );
+  }
+
+  private isPaymentStatus(value: string): value is PaymentStatus {
+    return Object.values(PaymentStatus).includes(value as PaymentStatus);
+  }
+
+  private serializeOrder(order: OrderWithRelations) {
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      userId: order.userId,
+      status: order.status,
+      subtotal: order.subtotal,
+      discount: order.discount,
+      total: order.total,
+      currency: order.currency,
+      paymentMethod: order.paymentMethod,
+      paidAt: order.paidAt,
+      expiresAt: order.expiresAt,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      items: order.items.map((item) => ({
+        id: item.id,
+        courseId: item.courseId,
+        title: item.title,
+        unitPrice: item.unitPrice,
+        quantity: item.quantity,
+      })),
+      payments: order.payments.map((payment) => this.serializePayment(payment)),
+      invoice: order.invoice
+        ? {
+            id: order.invoice.id,
+            invoiceNumber: order.invoice.invoiceNumber,
+            issuedAt: order.invoice.issuedAt,
+          }
+        : null,
+    };
+  }
+
+  private serializeAdminOrder(order: OrderAdminRow) {
+    return {
+      ...this.serializeOrder(order),
+      user: order.user,
+    };
+  }
+
+  private serializePayment(payment: PaymentRow) {
+    return {
+      id: payment.id,
+      orderId: payment.orderId,
+      gateway: payment.gateway,
+      authority: payment.authority,
+      redirectUrl: payment.redirectUrl,
+      refId: payment.refId,
+      amount: payment.amount,
+      status: payment.status,
+      errorCode: payment.errorCode,
+      errorMessage: payment.errorMessage,
+      verifiedAt: payment.verifiedAt,
+      createdAt: payment.createdAt,
+      updatedAt: payment.updatedAt,
+    };
+  }
+
+  private serializeAdminPayment(payment: PaymentAdminRow) {
+    return {
+      ...this.serializePayment(payment),
+      order: payment.order,
+      refunds: payment.refunds.map((refund) => ({
+        id: refund.id,
+        amount: refund.amount,
+        reason: refund.reason,
+        status: refund.status,
+        requestedById: refund.requestedById,
+        createdAt: refund.createdAt,
+      })),
+    };
+  }
+}

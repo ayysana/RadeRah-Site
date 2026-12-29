@@ -52,6 +52,7 @@ class FakeSpotplayerClient {
 }
 
 async function wipe(prisma: PrismaService) {
+  await prisma.otpRequest.deleteMany({});
   await prisma.spotPlayerLicense.deleteMany({});
   await prisma.lessonProgress.deleteMany({});
   await prisma.review.deleteMany({});

@@ -43,6 +43,7 @@ describe('Courses, categories, enrollment & learning (e2e, real database)', () =
   });
 
   afterAll(async () => {
+    await prisma.otpRequest.deleteMany({});
     await prisma.lessonProgress.deleteMany({});
     await prisma.review.deleteMany({});
     await prisma.enrollment.deleteMany({});
@@ -58,6 +59,7 @@ describe('Courses, categories, enrollment & learning (e2e, real database)', () =
   });
 
   beforeEach(async () => {
+    await prisma.otpRequest.deleteMany({});
     await prisma.lessonProgress.deleteMany({});
     await prisma.review.deleteMany({});
     await prisma.enrollment.deleteMany({});

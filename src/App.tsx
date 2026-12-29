@@ -14,6 +14,8 @@ import Contact from "./pages/Contact";
 import { Login, Signup } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
 import Admin from "./pages/Admin";
+import Checkout from "./pages/Checkout";
+import PaymentResult from "./pages/PaymentResult";
 
 /** صفحهٔ محافظت‌شده: تا روشن‌شدن نشست صبر کن، مهمان را به ورود بفرست. */
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
@@ -45,6 +47,15 @@ export default function App() {
             <Route path="/seminars/:id" element={<SeminarDetail />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:id" element={<CourseDetail />} />
+            <Route
+              path="/checkout/:slug"
+              element={
+                <RequireAuth>
+                  <Checkout />
+                </RequireAuth>
+              }
+            />
+            <Route path="/payment/result" element={<PaymentResult />} />
             <Route path="/files" element={<Files />} />
             <Route path="/articles" element={<Articles />} />
             <Route path="/articles/:slug" element={<ArticleDetail />} />

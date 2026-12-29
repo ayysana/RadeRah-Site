@@ -1,8 +1,7 @@
 import { Component, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useStore } from "../lib/store";
-import { money } from "../lib/data";
-import { Avatar, IcCheck, IcLogo, IcMenu, IcOut, IcWallet, IcX, IcMsg } from "../lib/ui";
+import { Avatar, IcCheck, IcLogo, IcMenu, IcOut, IcX, IcMsg } from "../lib/ui";
 
 const NAV = [
   { to: "/", label: "خانه" },
@@ -97,13 +96,6 @@ function Nav() {
         <div className="hidden items-center gap-2 lg:flex">
           {user ? (
             <>
-              <Link
-                to="/dashboard"
-                className="flex items-center gap-2 rounded-lg border border-slate-700 bg-ink2/80 px-3 py-1.5 text-sm transition hover:border-saff/60"
-              >
-                <IcWallet className="h-4 w-4 text-saff" />
-                <span className="font-bold text-slate-100">{money(user.balance)}</span>
-              </Link>
               <Link
                 to={user.role === "admin" ? "/admin" : "/dashboard"}
                 className="flex items-center gap-2 rounded-lg bg-slate-800/80 py-1.5 pl-3 pr-1.5 text-sm font-bold text-slate-100 transition hover:bg-slate-700"

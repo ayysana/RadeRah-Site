@@ -137,6 +137,27 @@ describe('validateEnvironment', () => {
     expect(result.OTP_DELIVERY).toBe('console');
   });
 
+  it('parses explicit boolean strings correctly (including "false")', () => {
+    const off = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      SPOTPLAYER_ENABLED: 'false',
+      PAYMENT_ENABLED: 'false',
+      S3_FORCE_PATH_STYLE: 'false',
+    });
+    expect(off.SPOTPLAYER_ENABLED).toBe(false);
+    expect(off.PAYMENT_ENABLED).toBe(false);
+    expect(off.S3_FORCE_PATH_STYLE).toBe(false);
+
+    const on = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      SPOTPLAYER_ENABLED: 'true',
+      SPOTPLAYER_API_KEY: 'real-key',
+    });
+    expect(on.SPOTPLAYER_ENABLED).toBe(true);
+  });
+
   it('rejects an unknown OTP_DELIVERY value', () => {
     expect(() =>
       validateEnvironment({
@@ -335,6 +356,105 @@ describe('Storage configuration', () => {
     });
     expect(result.STORAGE_DRIVER).toBe('s3');
     expect(result.S3_BUCKET).toBe('raderah-content');
+  });
+});
+
+describe('Payment configuration', () => {
+  it('defaults to disabled with no gateway', () => {
+    const result = validateEnvironment({ APP_SECRET, DATABASE_URL: DB });
+    expect(result.PAYMENT_ENABLED).toBe(false);
+    expect(result.PAYMENT_GATEWAY).toBe('none');
+    expect(result.PAYMENT_ORDER_TTL_MINUTES).toBe(30);
+  });
+
+  it('rejects enabling payments without a gateway', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+      }),
+    ).toThrow(/PAYMENT_GATEWAY/);
+  });
+
+  it('requires a merchant id for zarinpal', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+        PAYMENT_GATEWAY: 'zarinpal',
+      }),
+    ).toThrow(/ZARINPAL_MERCHANT_ID/);
+  });
+
+  it('requires an api key for idpay', () => {
+    expect(() =>
+      validateEnvironment({
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+        PAYMENT_GATEWAY: 'idpay',
+      }),
+    ).toThrow(/IDPAY_API_KEY/);
+  });
+
+  it('accepts a complete zarinpal configuration', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      PAYMENT_ENABLED: 'true',
+      PAYMENT_GATEWAY: 'zarinpal',
+      ZARINPAL_MERCHANT_ID: '00000000-0000-0000-0000-000000000000',
+    });
+    expect(result.PAYMENT_ENABLED).toBe(true);
+    expect(result.PAYMENT_GATEWAY).toBe('zarinpal');
+  });
+
+  it('accepts the mock gateway outside production', () => {
+    const result = validateEnvironment({
+      APP_SECRET,
+      DATABASE_URL: DB,
+      PAYMENT_ENABLED: 'true',
+      PAYMENT_GATEWAY: 'mock',
+    });
+    expect(result.PAYMENT_GATEWAY).toBe('mock');
+  });
+
+  it('rejects the mock gateway and sandbox mode in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+        PAYMENT_GATEWAY: 'mock',
+      }),
+    ).toThrow(/mock/);
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+        PAYMENT_GATEWAY: 'zarinpal',
+        ZARINPAL_MERCHANT_ID: 'real-merchant',
+        PAYMENT_SANDBOX: 'true',
+      }),
+    ).toThrow(/PAYMENT_SANDBOX/);
+  });
+
+  it('rejects placeholder gateway credentials in production', () => {
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        APP_SECRET,
+        DATABASE_URL: DB,
+        PAYMENT_ENABLED: 'true',
+        PAYMENT_GATEWAY: 'zarinpal',
+        ZARINPAL_MERCHANT_ID: 'change-me-merchant',
+      }),
+    ).toThrow(/credentials/);
   });
 });
 

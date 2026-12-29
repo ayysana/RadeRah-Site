@@ -63,6 +63,13 @@ export enum StorageDriver {
   S3 = 's3',
 }
 
+export enum PaymentGatewayName {
+  None = 'none',
+  Zarinpal = 'zarinpal',
+  Idpay = 'idpay',
+  Mock = 'mock',
+}
+
 export class EnvironmentVariables {
   @IsEnum(NodeEnvironment)
   @IsOptional()
@@ -326,6 +333,65 @@ export class EnvironmentVariables {
   @IsUrl({ require_tld: false })
   @IsOptional()
   S3_PUBLIC_BASE_URL?: string;
+
+  /* ---------------------------- Payments (Phase 5) ---------------------------- */
+
+  /**
+   * Master switch for online payments. Kept OFF until the eNAMAD approval
+   * and real gateway credentials are available; while off, checkout answers
+   * 503 with a clear Persian message instead of faking a successful payment.
+   */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  PAYMENT_ENABLED: boolean = false;
+
+  /**
+   * Payment gateway driver. `zarinpal` and `idpay` are real Iranian
+   * gateways; `mock` exists for automated tests only and is rejected in
+   * production.
+   */
+  @IsEnum(PaymentGatewayName)
+  @IsOptional()
+  PAYMENT_GATEWAY: PaymentGatewayName = PaymentGatewayName.None;
+
+  /** Zarinpal merchant id (36-char UUID). Required when gateway=zarinpal. */
+  @IsString()
+  @IsOptional()
+  ZARINPAL_MERCHANT_ID?: string;
+
+  /** IDPay API key. Required when gateway=idpay. */
+  @IsString()
+  @IsOptional()
+  IDPAY_API_KEY?: string;
+
+  /**
+   * Public origin of the API, used to build the gateway callback URL
+   * (`${base}/api/v1/payments/callback/<gateway>`).
+   */
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PAYMENT_CALLBACK_BASE_URL: string = 'http://localhost:4000';
+
+  /**
+   * Web page the API redirects the browser to after verifying a payment.
+   * Query params `status`, `order` and `ref` are appended.
+   */
+  @IsString()
+  @IsOptional()
+  PAYMENT_RESULT_URL: string = 'http://localhost:3000/#/payment/result';
+
+  /** How long a pending order stays payable before it expires. */
+  @IsInt()
+  @Min(5)
+  @Max(24 * 60)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  PAYMENT_ORDER_TTL_MINUTES: number = 30;
+
+  /** Route gateway requests to the provider's sandbox (never in production). */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  PAYMENT_SANDBOX: boolean = false;
 }
 
 /**
@@ -335,9 +401,12 @@ export class EnvironmentVariables {
 export function validateEnvironment(
   config: Record<string, unknown>,
 ): EnvironmentVariables {
-  const validated = plainToInstance(EnvironmentVariables, config, {
-    enableImplicitConversion: true,
-  });
+  // NOTE: implicit conversion is intentionally disabled. class-transformer
+  // coerces the string "false" to boolean `true` (Boolean("false") === true)
+  // before our @Transform runs, which would make every boolean flag
+  // impossible to switch off from the environment. Numeric fields carry an
+  // explicit @Transform(Number) instead.
+  const validated = plainToInstance(EnvironmentVariables, config);
   const errors = validateSync(validated, { whitelist: true });
 
   if (errors.length > 0) {
@@ -441,6 +510,65 @@ export function validateEnvironment(
           `  - STORAGE_DRIVER="s3" requires ${missing.join(', ')}.`,
       );
     }
+  }
+
+  // Payments: the gateway must be fully configured before it can be enabled,
+  // and the fake test gateway must never be reachable in production.
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.PAYMENT_GATEWAY === PaymentGatewayName.Mock
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - PAYMENT_GATEWAY="mock" is not allowed in production.',
+    );
+  }
+  if (validated.PAYMENT_ENABLED) {
+    if (validated.PAYMENT_GATEWAY === PaymentGatewayName.None) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - PAYMENT_ENABLED=true requires PAYMENT_GATEWAY to be set ' +
+          '(zarinpal or idpay).',
+      );
+    }
+    if (
+      validated.PAYMENT_GATEWAY === PaymentGatewayName.Zarinpal &&
+      (!validated.ZARINPAL_MERCHANT_ID ||
+        !validated.ZARINPAL_MERCHANT_ID.trim())
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - PAYMENT_GATEWAY="zarinpal" requires ZARINPAL_MERCHANT_ID.',
+      );
+    }
+    if (
+      validated.PAYMENT_GATEWAY === PaymentGatewayName.Idpay &&
+      (!validated.IDPAY_API_KEY || !validated.IDPAY_API_KEY.trim())
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - PAYMENT_GATEWAY="idpay" requires IDPAY_API_KEY.',
+      );
+    }
+    if (
+      validated.NODE_ENV === NodeEnvironment.Production &&
+      ((validated.ZARINPAL_MERCHANT_ID ?? '').startsWith('change-me-') ||
+        (validated.IDPAY_API_KEY ?? '').startsWith('change-me-'))
+    ) {
+      throw new Error(
+        'Environment variable validation failed:\n' +
+          '  - Payment gateway credentials must be real values in production.',
+      );
+    }
+  }
+  if (
+    validated.NODE_ENV === NodeEnvironment.Production &&
+    validated.PAYMENT_SANDBOX
+  ) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - PAYMENT_SANDBOX must not be enabled in production.',
+    );
   }
   return validated;
 }

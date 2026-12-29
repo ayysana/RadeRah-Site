@@ -21,6 +21,7 @@ const PNG = Buffer.from([
 ]);
 
 async function wipe(prisma: PrismaService) {
+  await prisma.otpRequest.deleteMany({});
   await prisma.educationalFile.deleteMany({});
   await prisma.article.deleteMany({});
   await prisma.contentCategory.deleteMany({});
