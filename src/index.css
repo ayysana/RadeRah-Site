@@ -57,6 +57,9 @@
   .btn-turq {
     @apply inline-flex cursor-pointer items-center gap-2 rounded-lg bg-turq px-5 py-2.5 text-sm font-bold text-ink transition hover:-translate-y-0.5 hover:bg-teal-300 hover:shadow-lg hover:shadow-turq/25 active:translate-y-0;
   }
+  .btn-coral {
+    @apply inline-flex cursor-pointer items-center gap-2 rounded-lg bg-coral px-5 py-2.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-orange-600 hover:shadow-lg hover:shadow-coral/25 active:translate-y-0;
+  }
   .btn-ghost {
     @apply inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-500/60 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-turq hover:text-turq;
   }

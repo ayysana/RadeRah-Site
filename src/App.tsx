@@ -13,7 +13,17 @@ import ArticleDetail from "./pages/ArticleDetail";
 import Contact from "./pages/Contact";
 import { Login, Signup } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
-import Admin from "./pages/Admin";
+import AdminShell, { AdminIndex } from "./pages/admin/AdminShell";
+import AdminOverview from "./pages/admin/Overview";
+import AdminStudents from "./pages/admin/Students";
+import AdminStaff from "./pages/admin/Staff";
+import AdminCourses from "./pages/admin/Courses";
+import AdminEnrollments from "./pages/admin/Enrollments";
+import AdminContent from "./pages/admin/Content";
+import AdminPayments from "./pages/admin/Payments";
+import AdminLicenses from "./pages/admin/Licenses";
+import AdminAuditLogs from "./pages/admin/AuditLogs";
+import AdminSettings from "./pages/admin/Settings";
 import Checkout from "./pages/Checkout";
 import PaymentResult from "./pages/PaymentResult";
 
@@ -90,10 +100,22 @@ export default function App() {
               path="/admin"
               element={
                 <RequireAuth adminOnly>
-                  <Admin />
+                  <AdminShell />
                 </RequireAuth>
               }
-            />
+            >
+              <Route index element={<AdminIndex />} />
+              <Route path="overview" element={<AdminOverview />} />
+              <Route path="students" element={<AdminStudents />} />
+              <Route path="staff" element={<AdminStaff />} />
+              <Route path="courses" element={<AdminCourses />} />
+              <Route path="enrollments" element={<AdminEnrollments />} />
+              <Route path="content" element={<AdminContent />} />
+              <Route path="payments" element={<AdminPayments />} />
+              <Route path="licenses" element={<AdminLicenses />} />
+              <Route path="audit" element={<AdminAuditLogs />} />
+              <Route path="settings" element={<AdminSettings />} />
+            </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>

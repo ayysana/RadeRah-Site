@@ -81,6 +81,33 @@ export async function request<T>(
   return data as T;
 }
 
+/**
+ * Multipart upload (file/image) with the same CSRF and session handling as
+ * `request`. Used by the admin panel for educational files and article images.
+ */
+export async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest" };
+  const token = csrfToken();
+  if (token) headers["X-CSRF-Token"] = token;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, { method: "POST", headers, credentials: "include", body: form });
+  } catch {
+    throw new ApiError(0, "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کن.");
+  }
+  if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const message =
+      (data && (data.message as string | undefined)) ||
+      (Array.isArray(data?.message) ? data.message.join("؛ ") : undefined) ||
+      "خطایی پیش آمد؛ دوباره تلاش کن.";
+    throw new ApiError(res.status, message, data ?? undefined);
+  }
+  return data as T;
+}
+
 /* ---------------------------- انواع عمومی ---------------------------- */
 
 export type ApiRole = "STUDENT" | "EDITOR" | "ADMIN" | "SUPERADMIN";

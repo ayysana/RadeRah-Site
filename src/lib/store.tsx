@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  api, ApiError, SESSION_EXPIRED_EVENT, type PublicUser,
+  api, ApiError, SESSION_EXPIRED_EVENT, type ApiRole, type PublicUser,
 } from "./api";
 import {
   COURSES, SEMINARS, courseTotalVideos, jDate, money, num, uid,
@@ -26,6 +26,7 @@ export interface User {
   email: string;
   phone: string;
   role: "user" | "admin"; /* نقش نمایشی برای UI (ادمین/سوپرادمین/ویراستار) */
+  apiRole: "STUDENT" | "EDITOR" | "ADMIN" | "SUPERADMIN"; /* نقش واقعی از API — مبنای دسترسی پنل */
   totpEnabled: boolean;
   balance: number;
   blocked?: boolean;
@@ -84,11 +85,11 @@ export type AuthStatus = "loading" | "authenticated" | "anonymous";
 /* ================= دادهٔ نمایشی (بدون رمز و اعتبارنامه) ================= */
 const NOW = Date.now();
 const seedUsers: User[] = [
-  { id: "u-demo", name: "نگار موسوی", email: "demo@raderah.ir", phone: "09120000001", role: "user", totpEnabled: false, balance: 1_850_000, counselorId: "c1", enrolled: ["c-med"], seminars: ["s-med", "s-cs", "s-dent"], watched: { "c-med": ["v1", "v2", "v5", "v8"] }, history: [{ id: uid(), date: NOW - 20 * 864e5, title: "شارژ کیف پول", amount: 3_000_000 }, { id: uid(), date: NOW - 18 * 864e5, title: "خرید دورهٔ جامع پزشکی و علوم پایه", amount: -2_890_000 }, { id: uid(), date: NOW - 9 * 864e5, title: "هدیهٔ خوش‌آمدگویی", amount: 50_000 }, { id: uid(), date: NOW - 5 * 864e5, title: "شارژ کیف پول", amount: 1_690_000 }], joined: NOW - 60 * 864e5 },
-  { id: "u-3", name: "امیرحسین تهرانی", email: "amir@sample.ir", phone: "09120000002", role: "user", totpEnabled: false, balance: 420_000, counselorId: "c2", enrolled: ["c-cs"], seminars: ["s-cs"], watched: { "c-cs": ["v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"] }, history: [{ id: uid(), date: NOW - 30 * 864e5, title: "خرید دورهٔ مهندسی کامپیوتر", amount: -1_980_000 }], joined: NOW - 90 * 864e5 },
-  { id: "u-4", name: "هانیه رضایی", email: "hanieh@sample.ir", phone: "09120000003", role: "user", totpEnabled: false, balance: 95_000, counselorId: "c3", enrolled: ["c-law"], seminars: ["s-law"], watched: { "c-law": ["v42"] }, history: [{ id: uid(), date: NOW - 12 * 864e5, title: "خرید دورهٔ جامع حقوق", amount: -1_690_000 }], joined: NOW - 120 * 864e5 },
-  { id: "u-5", name: "پارسا کریمی", email: "parsa@sample.ir", phone: "09120000004", role: "user", totpEnabled: false, balance: 2_300_000, enrolled: [], seminars: ["s-med"], watched: {}, history: [{ id: uid(), date: NOW - 3 * 864e5, title: "شارژ کیف پول", amount: 2_300_000 }], joined: NOW - 15 * 864e5 },
-  { id: "u-6", name: "غزل محمدی", email: "ghazal@sample.ir", phone: "09120000005", role: "user", totpEnabled: false, balance: 150_000, blocked: true, enrolled: [], seminars: [], watched: {}, history: [], joined: NOW - 8 * 864e5 },
+  { id: "u-demo", name: "نگار موسوی", email: "demo@raderah.ir", phone: "09120000001", role: "user", totpEnabled: false, apiRole: "STUDENT", balance: 1_850_000, counselorId: "c1", enrolled: ["c-med"], seminars: ["s-med", "s-cs", "s-dent"], watched: { "c-med": ["v1", "v2", "v5", "v8"] }, history: [{ id: uid(), date: NOW - 20 * 864e5, title: "شارژ کیف پول", amount: 3_000_000 }, { id: uid(), date: NOW - 18 * 864e5, title: "خرید دورهٔ جامع پزشکی و علوم پایه", amount: -2_890_000 }, { id: uid(), date: NOW - 9 * 864e5, title: "هدیهٔ خوش‌آمدگویی", amount: 50_000 }, { id: uid(), date: NOW - 5 * 864e5, title: "شارژ کیف پول", amount: 1_690_000 }], joined: NOW - 60 * 864e5 },
+  { id: "u-3", name: "امیرحسین تهرانی", email: "amir@sample.ir", phone: "09120000002", role: "user", totpEnabled: false, apiRole: "STUDENT", balance: 420_000, counselorId: "c2", enrolled: ["c-cs"], seminars: ["s-cs"], watched: { "c-cs": ["v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"] }, history: [{ id: uid(), date: NOW - 30 * 864e5, title: "خرید دورهٔ مهندسی کامپیوتر", amount: -1_980_000 }], joined: NOW - 90 * 864e5 },
+  { id: "u-4", name: "هانیه رضایی", email: "hanieh@sample.ir", phone: "09120000003", role: "user", totpEnabled: false, apiRole: "STUDENT", balance: 95_000, counselorId: "c3", enrolled: ["c-law"], seminars: ["s-law"], watched: { "c-law": ["v42"] }, history: [{ id: uid(), date: NOW - 12 * 864e5, title: "خرید دورهٔ جامع حقوق", amount: -1_690_000 }], joined: NOW - 120 * 864e5 },
+  { id: "u-5", name: "پارسا کریمی", email: "parsa@sample.ir", phone: "09120000004", role: "user", totpEnabled: false, apiRole: "STUDENT", balance: 2_300_000, enrolled: [], seminars: ["s-med"], watched: {}, history: [{ id: uid(), date: NOW - 3 * 864e5, title: "شارژ کیف پول", amount: 2_300_000 }], joined: NOW - 15 * 864e5 },
+  { id: "u-6", name: "غزل محمدی", email: "ghazal@sample.ir", phone: "09120000005", role: "user", totpEnabled: false, apiRole: "STUDENT", balance: 150_000, blocked: true, enrolled: [], seminars: [], watched: {}, history: [], joined: NOW - 8 * 864e5 },
 ];
 
 const seedReviews: Review[] = [
@@ -184,7 +185,7 @@ interface Ctx {
 const StoreCtx = createContext<Ctx | null>(null);
 
 /** نقش API → نقش نمایشی UI (پنل مدیریت برای همکاران) */
-const uiRole = (role: PublicUser["role"]): "user" | "admin" =>
+const uiRole = (role: ApiRole): "user" | "admin" =>
   role === "ADMIN" || role === "SUPERADMIN" || role === "EDITOR" ? "admin" : "user";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -234,6 +235,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       email: au.email ?? "",
       phone: au.phone ?? "",
       role: uiRole(au.role),
+      apiRole: au.role,
       totpEnabled: au.totpEnabled,
       balance: 0,
       enrolled: [],
@@ -252,6 +254,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       email: apiUser.email ?? base.email,
       phone: apiUser.phone ?? base.phone,
       role: uiRole(apiUser.role),
+      apiRole: apiUser.role,
       totpEnabled: apiUser.totpEnabled,
     };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
@@ -279,6 +282,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email: au.email ?? "",
         phone: au.phone ?? "",
         role: uiRole(au.role),
+        apiRole: au.role,
         totpEnabled: au.totpEnabled,
         balance: 50_000,
         enrolled: [], seminars: [], watched: {},
