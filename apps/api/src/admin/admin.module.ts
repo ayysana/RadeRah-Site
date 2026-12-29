@@ -6,7 +6,7 @@ import { NotificationsModule } from '../notifications/notification.module.js';
 import { AdminSettingsController, PublicSettingsController } from './admin-settings.controller.js';
 import { AdminController } from './admin.controller.js';
 import { AdminSettingsService } from './admin-settings.service.js';
-import { AdminStatsService } from './admin-stats.service.js';
+import { AdminReportsService, AdminStatsService } from './admin-stats.service.js';
 import { AdminUsersService } from './admin-users.service.js';
 
 /**
@@ -16,7 +16,7 @@ import { AdminUsersService } from './admin-users.service.js';
 @Module({
   imports: [AuditModule, AuthModule, SpotplayerModule, NotificationsModule],
   controllers: [AdminController, AdminSettingsController, PublicSettingsController],
-  providers: [AdminStatsService, AdminUsersService, AdminSettingsService],
+  providers: [AdminStatsService, AdminReportsService, AdminUsersService, AdminSettingsService],
   exports: [AdminSettingsService],
 })
 export class AdminModule {}

@@ -14,7 +14,7 @@ import { Roles } from '../common/security/roles.decorator.js';
 import { RolesGuard } from '../common/security/roles.guard.js';
 import { SessionGuard } from '../common/security/session.guard.js';
 import { Role } from '../generated/prisma/enums.js';
-import { AdminStatsService } from './admin-stats.service.js';
+import { AdminReportsService, AdminStatsService } from './admin-stats.service.js';
 import { AdminUsersService } from './admin-users.service.js';
 import {
   CreateStaffDto,
@@ -40,6 +40,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 export class AdminController {
   constructor(
     private readonly stats: AdminStatsService,
+    private readonly reports: AdminReportsService,
     private readonly users: AdminUsersService,
     private readonly prisma: PrismaService,
   ) {}
@@ -49,6 +50,12 @@ export class AdminController {
   @Get('stats')
   overview() {
     return this.stats.overview();
+  }
+
+  /** Phase 13: extended business reports (revenue, sales, growth, bookings). */
+  @Get('reports')
+  businessReports() {
+    return this.reports.reports();
   }
 
   /* ------------------------------ students ------------------------------ */

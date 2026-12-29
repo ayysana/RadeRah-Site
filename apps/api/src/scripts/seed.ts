@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import {
+  BannerPosition,
   ConsultationFormat,
   ConsultationSlotStatus,
+  CmsPageStatus,
   CourseField,
   CourseStatus,
   SeminarStatus,
@@ -317,6 +319,98 @@ export async function seedBooking(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/* ======================= Phase 13: CMS content ======================= */
+
+/** Operator-editable starter pages and a welcome banner (idempotent by slug). */
+export async function seedCms(prisma: PrismaClient): Promise<void> {
+  const pages: Array<{
+    slug: string;
+    title: string;
+    seoTitle?: string;
+    seoDescription?: string;
+    blocks: Array<Record<string, unknown>>;
+  }> = [
+    {
+      slug: 'about',
+      title: 'دربارهٔ رَدِ راه',
+      seoTitle: 'دربارهٔ رَدِ راه — پلتفرم مشاورهٔ کنکور',
+      seoDescription: 'رَدِ راه از کجا آمد و چرا برای داوطلبان کنکور ساخته شد.',
+      blocks: [
+        { type: 'heading', text: 'رَدِ راه؛ نقشهٔ راه داوطلبان کنکور' },
+        {
+          type: 'paragraph',
+          text: 'رَدِ راه با یک مشاهدهٔ ساده شروع شد: داوطلب کنکور بیش از آنکه به درس‌های بیشتر نیاز داشته باشد، به نقشهٔ راه روشمند، مشاورهٔ واقعی و انتخاب‌های آگاهانه نیاز دارد. ما همان نقشه را با مشاورهٔ رتبه‌برتر، سمینارهای معرفی رشته و دوره‌های تخصصی در اختیار تو می‌گذاریم.',
+        },
+        { type: 'heading', text: 'چه کار می‌کنیم؟' },
+        {
+          type: 'list',
+          text: 'خدمات اصلی رَدِ راه:',
+          items: [
+            'مشاورهٔ فردی آنلاین و حضوری با مشاورهای رتبه‌برتر',
+            'سمینارهای زندهٔ معرفی رشته‌ها با متخصصان شاغل',
+            'دوره‌های تخصصی ریاضی، تجربی و انسانی با پخش محافظت‌شده',
+            'جزوه‌ها و فایل‌های آموزشی رایگان',
+          ],
+        },
+        { type: 'cta', text: 'هنوز مطمئنی؟ با یک جلسهٔ مشاوره شروع کن.', linkUrl: '/konkur', linkLabel: 'رزرو مشاوره' },
+      ],
+    },
+    {
+      slug: 'rules',
+      title: 'قوانین و مقررات',
+      seoTitle: 'قوانین و مقررات رَدِ راه',
+      seoDescription: 'شرایط استفاده از دوره‌ها، سمینارها و خدمات مشاورهٔ رَدِ راه.',
+      blocks: [
+        { type: 'heading', text: 'شرایط استفاده' },
+        {
+          type: 'faq',
+          faq: [
+            { q: 'دوره‌ها تا چه زمانی در دسترس هستند؟', a: 'تا روز اعلام نتایج کنکور همان سال فعال است و آپدیت‌های محتوایی رایگان اضافه می‌شود.' },
+            { q: 'اگر از دوره راضی نبودم چه می‌شود؟', a: 'تا ۷ روز پس از خرید، در صورت تماشای کمتر از ۲۰٪ محتوا، کل مبلغ بازگردانده می‌شود.' },
+            { q: 'لایسنس ویدیوها شخصی است؟', a: 'بله؛ لایسنس با شمارهٔ موبایل شما واترمارک می‌شود و حداکثر روی دستگاه‌های ثبت‌شده پخش می‌شود. به اشتراک‌گذاری آن، دسترسی را باطل می‌کند.' },
+            { q: 'لغو جلسهٔ مشاوره چطور است؟', a: 'تا پیش از شروع جلسه از داشبورد قابل لغو است؛ مبلغ جلسهٔ لغوشده به کیف پول یا کارت بازمی‌گردد.' },
+            { q: 'سمینارها ضبط می‌شوند؟', a: 'بله؛ فیلم سمینار برای ثبت‌نام‌کنندگان تأییدشده در داشبورد قرار می‌گیرد.' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  for (const page of pages) {
+    const existing = await prisma.cmsPage.findUnique({ where: { slug: page.slug } });
+    const fields = {
+      title: page.title,
+      blocks: page.blocks,
+      seoTitle: page.seoTitle ?? null,
+      seoDescription: page.seoDescription ?? null,
+      status: CmsPageStatus.PUBLISHED,
+    };
+    if (existing) {
+      await prisma.cmsPage.update({ where: { id: existing.id }, data: fields });
+    } else {
+      await prisma.cmsPage.create({
+        data: { slug: page.slug, ...fields, publishedAt: new Date() },
+      });
+    }
+  }
+
+  // Welcome banner on the home strip (only if the position is empty).
+  const bannerCount = await prisma.banner.count({ where: { position: BannerPosition.HOME_STRIP } });
+  if (bannerCount === 0) {
+    await prisma.banner.create({
+      data: {
+        position: BannerPosition.HOME_STRIP,
+        title: 'هفتهٔ معرفی رشته‌ها',
+        subtitle: 'سمینار زندهٔ پزشکی، مهندسی کامپیوتر و حقوق با متخصصان شاغل — ظرفیت محدود',
+        linkUrl: '/seminars',
+        buttonLabel: 'دیدن سمینارها',
+        order: 1,
+        isActive: true,
+      },
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -328,7 +422,8 @@ async function main(): Promise<void> {
   try {
     await seedCatalog(prisma);
     await seedBooking(prisma);
-    console.log('Seed completed: course catalog and booking catalog are up to date.');
+    await seedCms(prisma);
+    console.log('Seed completed: catalog, booking catalog and CMS content are up to date.');
   } finally {
     await prisma.$disconnect();
   }

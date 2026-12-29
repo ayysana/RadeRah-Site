@@ -266,3 +266,199 @@ export class AdminStatsService {
     return [...buckets.entries()].map(([date, value]) => ({ date, ...value }));
   }
 }
+
+/* ============================ Phase 13: reports ============================ */
+
+export interface AdminReports {
+  generatedAt: string;
+  /** Verified revenue per Jalali-free ISO month for the last 12 months. */
+  revenueMonthly: Array<{ month: string; revenue: number; orders: number; refunds: number }>;
+  /** Best-selling paid courses of the last 90 days. */
+  topCourses: Array<{
+    courseId: string;
+    title: string;
+    sales: number;
+    revenue: number;
+  }>;
+  /** Paid orders split by product kind (course / seminar / consultation). */
+  salesByKind: Array<{ kind: string; count: number; revenue: number }>;
+  /** New students per month for the last 12 months. */
+  studentsMonthly: Array<{ month: string; students: number }>;
+  seminars: { upcoming: number; registered: number; revenue: number };
+  consultations: { upcoming: number; completed: number; revenue: number };
+  discounts: Array<{ code: string; usedCount: number; maxUses: number; revenueImpact: number }>;
+}
+
+const MONTHS_BACK = 12;
+const DAY_MS2 = 86_400_000;
+
+/**
+ * Extended business reports for the admin «گزارش‌ها» screen. All numbers are
+ * computed live from real rows — verified payments, paid orders and
+ * completed bookings only; no estimates.
+ */
+
+@Injectable()
+export class AdminReportsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async reports(): Promise<AdminReports> {
+    const now = new Date();
+    const twelveBack = new Date(now.getTime() - (MONTHS_BACK - 1) * 30.4 * DAY_MS2);
+    const since = new Date(twelveBack);
+    since.setUTCDate(1);
+    since.setUTCHours(0, 0, 0, 0);
+    const since90 = new Date(now.getTime() - 90 * DAY_MS2);
+
+    const [
+      verifiedPayments,
+      refunds,
+      paidOrderItems,
+      newStudents,
+      upcomingSeminars,
+      seminarAgg,
+      bookingAgg,
+      upcomingBookings,
+      discounts,
+    ] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: { status: 'VERIFIED', verifiedAt: { gte: since } },
+        select: { amount: true, verifiedAt: true },
+      }),
+      this.prisma.refund.findMany({
+        where: { status: 'COMPLETED', createdAt: { gte: since } },
+        select: { amount: true, createdAt: true },
+      }),
+      this.prisma.orderItem.findMany({
+        where: {
+          order: { status: 'PAID', createdAt: { gte: since90 } },
+        },
+        select: {
+          courseId: true,
+          seminarRegistrationId: true,
+          consultationBookingId: true,
+          unitPrice: true,
+          title: true,
+        },
+      }),
+      this.prisma.user.findMany({
+        where: { role: Role.STUDENT, createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      this.prisma.seminar.count({
+        where: { status: 'PUBLISHED', startsAt: { gte: now } },
+      }),
+      this.prisma.orderItem.aggregate({
+        where: { seminarRegistrationId: { not: null }, order: { status: 'PAID' } },
+        _sum: { unitPrice: true },
+        _count: { _all: true },
+      }),
+      this.prisma.orderItem.aggregate({
+        where: { consultationBookingId: { not: null }, order: { status: 'PAID' } },
+        _sum: { unitPrice: true },
+        _count: { _all: true },
+      }),
+      this.prisma.consultationBooking.count({
+        where: { status: { in: ['CONFIRMED'] }, slot: { startsAt: { gte: now } } },
+      }),
+      this.prisma.discountCode.findMany({
+        orderBy: { usedCount: 'desc' },
+        take: 10,
+        select: { id: true, code: true, usedCount: true, maxUses: true, isActive: true },
+      }),
+    ]);
+    const discountImpact = await this.prisma.order.groupBy({
+      by: ['discountCodeId'],
+      where: { status: 'PAID', discountCodeId: { not: null } },
+      _sum: { discount: true },
+    });
+    const impactByCodeId = new Map(
+      discountImpact
+        .filter((row) => row.discountCodeId)
+        .map((row) => [row.discountCodeId as string, row._sum.discount ?? 0]),
+    );
+
+    // Monthly buckets.
+    const revenueMap = new Map<string, { revenue: number; orders: number; refunds: number }>();
+    const studentsMap = new Map<string, number>();
+    for (let i = MONTHS_BACK - 1; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const key = d.toISOString().slice(0, 7);
+      revenueMap.set(key, { revenue: 0, orders: 0, refunds: 0 });
+      studentsMap.set(key, 0);
+    }
+    for (const payment of verifiedPayments) {
+      const key = (payment.verifiedAt ?? now).toISOString().slice(0, 7);
+      const entry = revenueMap.get(key);
+      if (entry) {
+        entry.revenue += payment.amount;
+        entry.orders += 1;
+      }
+    }
+    for (const refund of refunds) {
+      const key = refund.createdAt.toISOString().slice(0, 7);
+      const entry = revenueMap.get(key);
+      if (entry) entry.refunds += refund.amount;
+    }
+    for (const student of newStudents) {
+      const key = student.createdAt.toISOString().slice(0, 7);
+      studentsMap.set(key, (studentsMap.get(key) ?? 0) + 1);
+    }
+
+    // Top courses of the last 90 days.
+    const courseMap = new Map<string, { title: string; sales: number; revenue: number }>();
+    const kindMap = new Map<string, { count: number; revenue: number }>();
+    for (const item of paidOrderItems) {
+      const kind = item.courseId
+        ? 'COURSE'
+        : item.seminarRegistrationId
+          ? 'SEMINAR'
+          : item.consultationBookingId
+            ? 'CONSULTATION'
+            : 'OTHER';
+      const kindEntry = kindMap.get(kind) ?? { count: 0, revenue: 0 };
+      kindEntry.count += 1;
+      kindEntry.revenue += item.unitPrice;
+      kindMap.set(kind, kindEntry);
+      if (item.courseId) {
+        const entry = courseMap.get(item.courseId) ?? { title: item.title, sales: 0, revenue: 0 };
+        entry.sales += 1;
+        entry.revenue += item.unitPrice;
+        courseMap.set(item.courseId, entry);
+      }
+    }
+    const topCourses = [...courseMap.entries()]
+      .map(([courseId, value]) => ({ courseId, ...value }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+
+    const [completedBookings, confirmedRegistrations] = await Promise.all([
+      this.prisma.consultationBooking.count({ where: { status: 'COMPLETED' } }),
+      this.prisma.seminarRegistration.count({ where: { status: 'CONFIRMED' } }),
+    ]);
+
+    return {
+      generatedAt: now.toISOString(),
+      revenueMonthly: [...revenueMap.entries()].map(([month, value]) => ({ month, ...value })),
+      topCourses,
+      salesByKind: [...kindMap.entries()].map(([kind, value]) => ({ kind, ...value })),
+      studentsMonthly: [...studentsMap.entries()].map(([month, students]) => ({ month, students })),
+      seminars: {
+        upcoming: upcomingSeminars,
+        registered: confirmedRegistrations,
+        revenue: seminarAgg._sum.unitPrice ?? 0,
+      },
+      consultations: {
+        upcoming: upcomingBookings,
+        completed: completedBookings,
+        revenue: bookingAgg._sum.unitPrice ?? 0,
+      },
+      discounts: discounts.map((d) => ({
+        code: d.code,
+        usedCount: d.usedCount,
+        maxUses: d.maxUses,
+        revenueImpact: impactByCodeId.get(d.id) ?? 0,
+      })),
+    };
+  }
+}
