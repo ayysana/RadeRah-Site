@@ -10,7 +10,12 @@ describe('Health (e2e)', () => {
   let prisma: { $queryRaw: ReturnType<typeof vi.fn>; $disconnect: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
-    prisma = { $queryRaw: vi.fn(), $disconnect: vi.fn() };
+    // The notification template seed runs at boot; keep it a no-op here.
+    prisma = {
+      $queryRaw: vi.fn(),
+      $disconnect: vi.fn(),
+      notificationTemplate: { createMany: vi.fn(async () => ({ count: 0 })), findMany: vi.fn(async () => []) },
+    } as unknown as typeof prisma;
 
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],

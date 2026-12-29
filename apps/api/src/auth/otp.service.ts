@@ -128,7 +128,7 @@ export class OtpService {
       data: { phone, ip: context.ip, userId: context.userId ?? null },
     });
 
-    await this.sender.send(phone, code);
+    await this.sender.send(phone, code, context.userId ?? null);
 
     return { resendAfterMs: OTP_RESEND_COOLDOWN_MS };
   }

@@ -16,6 +16,7 @@ import {
 } from './helpers.js';
 
 async function wipe(prisma: PrismaService) {
+  await prisma.notificationLog.deleteMany({});
   await prisma.systemSetting.deleteMany({});
   await prisma.otpRequest.deleteMany({});
   await prisma.refund.deleteMany({});
@@ -438,7 +439,7 @@ describe('Admin dashboard — statistics, students, staff, settings, audit (e2e,
       .expect(401);
 
     // The new credentials work; the old password is gone.
-    const login = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .post('/api/v1/auth/admin/login')
       .set('Origin', ORIGIN)
       .send({
@@ -469,7 +470,6 @@ describe('Admin dashboard — statistics, students, staff, settings, audit (e2e,
       })
       .expect(200);
     expect(relogin.body.user.role).toBe('EDITOR');
-    void login;
 
     await request(app.getHttpServer())
       .post(`/api/v1/admin/staff/${editor.userId}/rotate-credentials`)

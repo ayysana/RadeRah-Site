@@ -12,6 +12,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminSettingsService } from '../admin/admin-settings.service.js';
+import { NotificationService } from '../notifications/notification.service.js';
+import { faAmount, faDigits } from '../common/jalali.js';
 import { AuditService } from '../common/audit/audit.service.js';
 import { paginate, pageOptions } from '../common/pagination.js';
 import {
@@ -99,6 +101,7 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly spotplayer: SpotplayerService,
     private readonly settings: AdminSettingsService,
+    private readonly notifications: NotificationService,
     @Inject(PAYMENT_GATEWAY_CLIENT)
     private readonly gateway: PaymentGateway,
   ) {}
@@ -717,6 +720,7 @@ export class PaymentsService {
           gateway: gateway.name,
         },
       });
+      await this.notifyPaymentSuccess(payment, orderNumber, result.refId ?? null);
     }
 
     return this.buildResultUrl({
@@ -724,6 +728,42 @@ export class PaymentsService {
       order: orderNumber,
       ref: result.refId ?? undefined,
     });
+  }
+
+  /**
+   * Purchase receipt (SMS) and access instructions (e-mail per course).
+   * Delivery failures never affect the paid order.
+   */
+  private async notifyPaymentSuccess(
+    payment: { id: string; amount: number; order: { userId: string; items: Array<{ courseId: string | null; title: string }> } },
+    orderNumber: string,
+    refId: string | null,
+  ): Promise<void> {
+    try {
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'payment.success',
+        userId: payment.order.userId,
+        variables: { amount: faAmount(payment.amount), orderNumber, refId: refId ?? '—' },
+        entityType: 'payment',
+        entityId: payment.id,
+      });
+      for (const item of payment.order.items) {
+        if (!item.courseId) continue;
+        await this.notifications.enqueueAndDispatch({
+          templateKey: 'course.access',
+          userId: payment.order.userId,
+          variables: {
+            courseTitle: item.title,
+            expiry: '',
+            deviceLimit: faDigits(this.config.get('SPOTPLAYER_DEVICE_LIMIT', { infer: true })),
+          },
+          entityType: 'payment',
+          entityId: payment.id,
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`Payment notification failed: ${String(error)}`);
+    }
   }
 
   async listMyPayments(userId: string) {
@@ -970,6 +1010,17 @@ export class PaymentsService {
         partial: amount < payment.amount,
       },
     });
+    try {
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'payment.refunded',
+        userId: payment.order.userId,
+        variables: { amount: faAmount(amount), orderNumber: payment.order.orderNumber },
+        entityType: 'payment',
+        entityId: paymentId,
+      });
+    } catch (error) {
+      this.logger.warn(`Refund notification failed: ${String(error)}`);
+    }
 
     return this.adminGetPayment(paymentId);
   }
@@ -1090,6 +1141,21 @@ export class PaymentsService {
       entityId: payment.id,
       metadata: { orderId: payment.orderId, code },
     });
+    try {
+      const order = await this.prisma.order.findUnique({
+        where: { id: payment.orderId },
+        select: { orderNumber: true },
+      });
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'payment.failed',
+        userId,
+        variables: { orderNumber: order?.orderNumber ?? '' },
+        entityType: 'payment',
+        entityId: payment.id,
+      });
+    } catch (error) {
+      this.logger.warn(`Failed-payment notification failed: ${String(error)}`);
+    }
   }
 
   private async safeEnsureLicense(userId: string, courseId: string): Promise<void> {

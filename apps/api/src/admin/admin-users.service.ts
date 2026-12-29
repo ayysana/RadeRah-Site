@@ -19,6 +19,8 @@ import {
   totpUri,
 } from '../common/crypto.js';
 import { Role, UserStatus } from '../generated/prisma/enums.js';
+import { NotificationService } from '../notifications/notification.service.js';
+import { formatJalaliDateTime } from '../common/jalali.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import {
@@ -30,6 +32,7 @@ import {
 } from './dto/admin.dto.js';
 
 const STAFF_ROLES: Role[] = [Role.EDITOR, Role.ADMIN, Role.SUPERADMIN];
+const ROLE_FA: Record<Role, string> = { STUDENT: 'دانشجو', EDITOR: 'ویراستار', ADMIN: 'مدیر', SUPERADMIN: 'سوپرادمین' };
 /** Argon2id parameters identical to the bootstrap CLI. */
 const ARGON2 = { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
 
@@ -70,6 +73,7 @@ export class AdminUsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly notifications: NotificationService,
   ) {}
 
   /* ------------------------------ students ------------------------------ */
@@ -193,6 +197,14 @@ export class AdminUsersService {
       }
     }
     const updated = await this.prisma.user.update({ where: { id }, data, select: userSelect });
+    if (dto.status === UserStatus.DISABLED) {
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'security.account_disabled',
+        userId: id,
+        entityType: 'user',
+        entityId: id,
+      }).catch(() => undefined);
+    }
     await this.audit.record('admin.user_updated', {
       userId: actor.id,
       entityType: 'user',
@@ -297,6 +309,15 @@ export class AdminUsersService {
       entityId: user.id,
       metadata: { email: dto.email, role: target },
     });
+    // Instructions only — credentials are returned to the administrator,
+    // never sent by e-mail.
+    await this.notifications.enqueueAndDispatch({
+      templateKey: 'security.staff_created',
+      userId: user.id,
+      variables: { name: displayName(user) ?? '', role: ROLE_FA[target] },
+      entityType: 'user',
+      entityId: user.id,
+    }).catch(() => undefined);
     return { user: { ...user, name: displayName(user) }, credentials };
   }
 
@@ -390,6 +411,13 @@ export class AdminUsersService {
       entityId: id,
       metadata: { password: rotatePassword, totp: rotateTotp },
     });
+    await this.notifications.enqueueAndDispatch({
+      templateKey: 'security.credentials_rotated',
+      userId: id,
+      variables: { name: displayName(user) ?? '', time: formatJalaliDateTime(new Date()) },
+      entityType: 'user',
+      entityId: id,
+    }).catch(() => undefined);
     return {
       user: { id: user.id, email: user.email, name: displayName(user) },
       credentials: {

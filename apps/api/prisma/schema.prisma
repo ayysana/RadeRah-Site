@@ -8,7 +8,7 @@
 // Phase 5: orders, payments, refunds and invoices.
 //
 // Phase 6: administration (system settings; audit log listing; staff management).
-// Later phases add notifications.
+// Phase 7: notifications (transactional outbox + Persian templates).
 
 generator client {
   provider = "prisma-client"
@@ -154,6 +154,9 @@ model User {
 
   // --- Phase 6: administration ---
   settingsUpdated SystemSetting[] @relation("SettingUpdater")
+
+  // --- Phase 7: notifications ---
+  notifications NotificationLog[]
 
   @@index([role])
   @@map("users")
@@ -420,6 +423,8 @@ model SpotPlayerLicense {
   expiresAt           DateTime?
   lastCheckedAt       DateTime?
   revokedAt           DateTime?
+  // Set once the license has been revoked at SpotPlayer (device slots zeroed).
+  remoteRevokedAt     DateTime?
   errorMessage        String?
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
@@ -626,4 +631,67 @@ model SystemSetting {
   updatedAt   DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+// ========================= Phase 7: notifications =========================
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// Operator-editable Persian templates. `body` uses {{variable}} placeholders
+// documented in `variables`. Templates are seeded from code and never
+// overwrite an administrator's edits on later boots.
+model NotificationTemplate {
+  key       String               @id
+  channel   NotificationChannel
+  title     String?              // e-mail subject (SMS: unused)
+  body      String
+  variables String[]
+  // When false the rendered body is never persisted (one-time codes!).
+  storeBody Boolean              @default(true)
+  enabled   Boolean              @default(true)
+  builtIn   Boolean              @default(true)
+  updatedAt DateTime             @updatedAt
+
+  logs NotificationLog[]
+
+  @@map("notification_templates")
+}
+
+// Transactional outbox: one row per message to deliver. Written in the same
+// transaction as the business event, delivered by the worker with retries.
+model NotificationLog {
+  id            String               @id @default(cuid())
+  templateKey   String
+  template      NotificationTemplate @relation(fields: [templateKey], references: [key])
+  channel       NotificationChannel
+  recipient     String
+  userId        String?
+  user          User?                @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  subject       String?
+  body          String?
+  status        NotificationStatus  @default(PENDING)
+  attempts      Int                  @default(0)
+  maxAttempts   Int                  @default(3)
+  nextAttemptAt DateTime             @default(now())
+  lastError     String?
+  providerId    String?
+  entityType    String?
+  entityId      String?
+  sentAt        DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([userId, createdAt])
+  @@index([templateKey, createdAt])
+  @@map("notification_logs")
 }

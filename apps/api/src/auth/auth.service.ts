@@ -26,6 +26,8 @@ import type { EnvironmentVariables } from '../config/env.validation.js';
 import { OtpService } from './otp.service.js';
 import { CSRF_COOKIE, SESSION_COOKIE, SessionService } from './session.service.js';
 import type { AuthenticatedRequest } from '../common/security/roles.guard.js';
+import { NotificationService } from '../notifications/notification.service.js';
+import { formatJalaliDateTime } from '../common/jalali.js';
 
 /** Staff roles authenticate with password + TOTP (students: OTP only). */
 export const STAFF_ROLES: Role[] = [Role.EDITOR, Role.ADMIN, Role.SUPERADMIN];
@@ -82,6 +84,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly notifications: NotificationService,
   ) {}
 
   private get appSecret(): string {
@@ -524,6 +527,19 @@ export class AuthService {
       request,
       metadata: { email },
     });
+    // Security alert: a recovery code unlocked this staff account.
+    this.notifications
+      .enqueueAndDispatch({
+        templateKey: 'security.recovery_used',
+        userId: user.id,
+        variables: {
+          name: [user.firstName, user.lastName].filter(Boolean).join(' '),
+          time: formatJalaliDateTime(new Date()),
+        },
+        entityType: 'user',
+        entityId: user.id,
+      })
+      .catch(() => undefined);
 
     return toProfile(user);
   }

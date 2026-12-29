@@ -5,6 +5,7 @@ import 'reflect-metadata';
 import { plainToInstance, Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -12,6 +13,7 @@ import {
   IsUrl,
   Matches,
   Max,
+  MaxLength,
   Min,
   validateSync,
 } from 'class-validator';
@@ -56,6 +58,21 @@ function toBoolean(value: unknown): unknown {
 export enum OtpDelivery {
   None = 'none',
   Console = 'console',
+  /** Deliver through the configured SMS provider (SMS_PROVIDER). */
+  Sms = 'sms',
+}
+
+export enum SmsProviderName {
+  None = 'none',
+  Console = 'console',
+  Kavenegar = 'kavenegar',
+  Http = 'http',
+}
+
+export enum EmailProviderName {
+  None = 'none',
+  Console = 'console',
+  Smtp = 'smtp',
 }
 
 export enum StorageDriver {
@@ -397,6 +414,92 @@ export class EnvironmentVariables {
   @Transform(({ value }) => toBoolean(value))
   @IsOptional()
   PAYMENT_SANDBOX: boolean = false;
+
+  /* ------------------------- Phase 7: notifications ------------------------- */
+
+  /** SMS gateway used for OTPs and transactional messages. */
+  @IsEnum(SmsProviderName)
+  @IsOptional()
+  SMS_PROVIDER: SmsProviderName = SmsProviderName.None;
+
+  /** Kavenegar REST API key (required when SMS_PROVIDER=kavenegar). */
+  @IsString()
+  @IsOptional()
+  KAVENEGAR_API_KEY?: string;
+
+  /** Optional Kavenegar sender line (numbers must be approved in the panel). */
+  @IsString()
+  @MaxLength(32)
+  @IsOptional()
+  SMS_SENDER?: string;
+
+  /**
+   * Generic JSON HTTP gateway: URL, method, headers and body may contain
+   * {to} and {text} placeholders. Lets any Iranian SMS provider with a
+   * simple REST API be wired without code changes.
+   */
+  @IsString()
+  @IsOptional()
+  SMS_HTTP_URL?: string;
+  @IsIn(['POST', 'PUT'])
+  @IsOptional()
+  SMS_HTTP_METHOD?: 'POST' | 'PUT';
+  @IsString()
+  @IsOptional()
+  SMS_HTTP_HEADERS?: string;
+  @IsString()
+  @IsOptional()
+  SMS_HTTP_BODY?: string;
+
+  /** E-mail delivery (SMTP). */
+  @IsEnum(EmailProviderName)
+  @IsOptional()
+  EMAIL_PROVIDER: EmailProviderName = EmailProviderName.None;
+  @IsString()
+  @IsOptional()
+  SMTP_HOST?: string;
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  SMTP_PORT?: number = 587;
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  SMTP_SECURE: boolean = false;
+  @IsString()
+  @IsOptional()
+  SMTP_USER?: string;
+  @IsString()
+  @IsOptional()
+  SMTP_PASS?: string;
+  @IsString()
+  @MaxLength(320)
+  @IsOptional()
+  EMAIL_FROM?: string;
+
+  /** Background dispatcher (interval in ms); disable in tests. */
+  @Transform(({ value }) => toBoolean(value))
+  @IsOptional()
+  NOTIFICATION_WORKER: boolean = true;
+  @IsInt()
+  @Min(1000)
+  @Max(3_600_000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  NOTIFICATION_WORKER_INTERVAL_MS: number = 15_000;
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  NOTIFICATION_MAX_ATTEMPTS: number = 3;
+  @IsInt()
+  @Min(1000)
+  @Max(60_000)
+  @Transform(({ value }) => (value == null ? value : Number(value)))
+  @IsOptional()
+  NOTIFICATION_TIMEOUT_MS: number = 10_000;
 }
 
 /**
@@ -573,6 +676,47 @@ export function validateEnvironment(
     throw new Error(
       'Environment variable validation failed:\n' +
         '  - PAYMENT_SANDBOX must not be enabled in production.',
+    );
+  }
+
+  // Notifications: a provider must be fully configured, and the development
+  // "console" providers must never run in production (messages would be
+  // written to logs instead of being delivered).
+  const isProd = validated.NODE_ENV === NodeEnvironment.Production;
+  if (isProd && validated.SMS_PROVIDER === SmsProviderName.Console) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - SMS_PROVIDER="console" is not allowed in production.',
+    );
+  }
+  if (isProd && validated.EMAIL_PROVIDER === EmailProviderName.Console) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - EMAIL_PROVIDER="console" is not allowed in production.',
+    );
+  }
+  if (validated.OTP_DELIVERY === OtpDelivery.Sms && validated.SMS_PROVIDER === SmsProviderName.None) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - OTP_DELIVERY="sms" requires SMS_PROVIDER to be configured.',
+    );
+  }
+  if (validated.SMS_PROVIDER === SmsProviderName.Kavenegar && !(validated.KAVENEGAR_API_KEY ?? '').trim()) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - SMS_PROVIDER="kavenegar" requires KAVENEGAR_API_KEY.',
+    );
+  }
+  if (validated.SMS_PROVIDER === SmsProviderName.Http && !(validated.SMS_HTTP_URL ?? '').trim()) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - SMS_PROVIDER="http" requires SMS_HTTP_URL.',
+    );
+  }
+  if (validated.EMAIL_PROVIDER === EmailProviderName.Smtp && !(validated.SMTP_HOST ?? '').trim()) {
+    throw new Error(
+      'Environment variable validation failed:\n' +
+        '  - EMAIL_PROVIDER="smtp" requires SMTP_HOST.',
     );
   }
   return validated;

@@ -24,6 +24,7 @@ import AdminPayments from "./pages/admin/Payments";
 import AdminLicenses from "./pages/admin/Licenses";
 import AdminAuditLogs from "./pages/admin/AuditLogs";
 import AdminSettings from "./pages/admin/Settings";
+import AdminNotifications from "./pages/admin/Notifications";
 import Checkout from "./pages/Checkout";
 import PaymentResult from "./pages/PaymentResult";
 
@@ -114,6 +115,7 @@ export default function App() {
               <Route path="payments" element={<AdminPayments />} />
               <Route path="licenses" element={<AdminLicenses />} />
               <Route path="audit" element={<AdminAuditLogs />} />
+              <Route path="notifications" element={<AdminNotifications />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

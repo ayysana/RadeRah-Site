@@ -75,6 +75,10 @@ describe('Server smoke (real process, real HTTP)', () => {
         PAYMENT_ENABLED: 'false',
         PAYMENT_GATEWAY: 'none',
         SPOTPLAYER_ENABLED: 'false',
+        // Production rejects the console providers; none is the honest default.
+        SMS_PROVIDER: 'none',
+        EMAIL_PROVIDER: 'none',
+        NOTIFICATION_WORKER: 'false',
         TMPDIR: mkdtempSync(join(tmpdir(), 'raderah-smoke-')),
       },
       stdio: ['ignore', 'pipe', 'pipe'],

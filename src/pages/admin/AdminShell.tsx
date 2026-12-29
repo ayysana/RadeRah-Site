@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useStore, type User } from "../../lib/store";
-import { IcBook, IcChart, IcFilm, IcLock, IcMail, IcOut, IcShield, IcUsers, IcWallet } from "../../lib/ui";
+import { IcBook, IcChart, IcFilm, IcLock, IcMail, IcOut, IcSend, IcShield, IcUsers, IcWallet } from "../../lib/ui";
 import { ROLE_FA } from "./shared";
 
 type Tab = {
@@ -23,6 +23,7 @@ const TABS: Tab[] = [
   { to: "/admin/content", label: "مقالات و فایل‌ها", icon: <IcMail className="h-4.5 w-4.5" />, min: "EDITOR", match: "content" },
   { to: "/admin/payments", label: "سفارش‌ها و پرداخت‌ها", icon: <IcWallet className="h-4.5 w-4.5" />, min: "ADMIN", match: "payments" },
   { to: "/admin/licenses", label: "لایسنس‌های ویدیو", icon: <IcFilm className="h-4.5 w-4.5" />, min: "ADMIN", match: "licenses" },
+  { to: "/admin/notifications", label: "اعلان‌ها و پیامک", icon: <IcSend className="h-4.5 w-4.5" />, min: "ADMIN", match: "notifications" },
   { to: "/admin/audit", label: "گزارش فعالیت", icon: <IcLock className="h-4.5 w-4.5" />, min: "ADMIN", match: "audit" },
   { to: "/admin/settings", label: "تنظیمات سیستم", icon: <IcChart className="h-4.5 w-4.5" />, min: "ADMIN", match: "settings" },
 ];

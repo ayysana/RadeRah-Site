@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../common/audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { SpotplayerModule } from '../spotplayer/spotplayer.module.js';
+import { NotificationsModule } from '../notifications/notification.module.js';
 import { AdminSettingsController, PublicSettingsController } from './admin-settings.controller.js';
 import { AdminController } from './admin.controller.js';
 import { AdminSettingsService } from './admin-settings.service.js';
@@ -13,7 +14,7 @@ import { AdminUsersService } from './admin-users.service.js';
  * management, audit-log access and operator-editable system settings.
  */
 @Module({
-  imports: [AuditModule, AuthModule, SpotplayerModule],
+  imports: [AuditModule, AuthModule, SpotplayerModule, NotificationsModule],
   controllers: [AdminController, AdminSettingsController, PublicSettingsController],
   providers: [AdminStatsService, AdminUsersService, AdminSettingsService],
   exports: [AdminSettingsService],

@@ -319,6 +319,9 @@ export class SpotplayerService {
         status: SpotPlayerLicenseStatus.REVOKED,
         revokedAt: new Date(),
         lastCheckedAt: new Date(),
+        ...(license.spotplayerLicenseId && this.client.isConfigured()
+          ? { remoteRevokedAt: new Date() }
+          : {}),
       },
     });
     await this.audit.record('spotplayer.license_revoked', {
@@ -331,19 +334,24 @@ export class SpotplayerService {
   }
 
   /**
-   * SpotPlayer-side revocation for a license that is already REVOKED
-   * locally (refund, enrollment removal). Never throws — a provider
-   * outage must not block the business operation — but records the failure
-   * on the row (`errorMessage`) so administrators can retry it.
+   * SpotPlayer-side revocation for a license that is no longer active
+   * locally (REVOKED by refund/enrollment removal, or EXPIRED by the
+   * maintenance sweep). Never throws — a provider outage must not block the
+   * business operation — but records the failure on the row (`errorMessage`)
+   * so the sweep and administrators can retry it.
    */
   async revokeRemote(licenseId: string): Promise<boolean> {
     const license = await this.prisma.spotPlayerLicense.findUnique({
       where: { id: licenseId },
     });
     if (!license) return false;
-    if (license.status !== SpotPlayerLicenseStatus.REVOKED) {
+    if (
+      license.status !== SpotPlayerLicenseStatus.REVOKED &&
+      license.status !== SpotPlayerLicenseStatus.EXPIRED
+    ) {
       return false;
     }
+    if (license.remoteRevokedAt) return true; // already done on an earlier pass
     if (!this.client.isConfigured() || !license.spotplayerLicenseId) {
       return true; // nothing to revoke remotely
     }
@@ -352,12 +360,10 @@ export class SpotplayerService {
         license.spotplayerLicenseId,
         license.spotplayerCourseId,
       );
-      if (license.errorMessage) {
-        await this.prisma.spotPlayerLicense.update({
-          where: { id: license.id },
-          data: { errorMessage: null, lastCheckedAt: new Date() },
-        });
-      }
+      await this.prisma.spotPlayerLicense.update({
+        where: { id: license.id },
+        data: { remoteRevokedAt: new Date(), errorMessage: null, lastCheckedAt: new Date() },
+      });
       return true;
     } catch (error) {
       const message = this.safeError(error);

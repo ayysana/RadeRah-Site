@@ -344,6 +344,49 @@ export interface ApiSpotplayerStatus {
   licenseDays: number;
 }
 
+/* ---------------------------- notifications ---------------------------- */
+
+export interface ApiNotification {
+  id: string;
+  templateKey: string;
+  channel: "SMS" | "EMAIL";
+  recipient: string;
+  userId: string | null;
+  user: { id: string; name: string | null } | null;
+  subject: string | null;
+  body: string | null;
+  status: "PENDING" | "SENT" | "FAILED";
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string | null;
+  lastError: string | null;
+  providerId: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export interface ApiNotificationTemplate {
+  key: string;
+  channel: "SMS" | "EMAIL";
+  title: string | null;
+  body: string;
+  variables: string[];
+  storeBody: boolean;
+  enabled: boolean;
+  builtIn: boolean;
+  updatedAt: string;
+}
+
+export interface ApiNotificationStatus {
+  sms: { provider: string; configured: boolean };
+  email: { provider: string; configured: boolean };
+  otpDelivery: string;
+  workerEnabled: boolean;
+  maxAttempts: number;
+}
+
 /* ------------------------------ helpers ------------------------------ */
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -488,6 +531,20 @@ export const admin = {
   refund: (id: string, body: { amount?: number; reason?: string; revokeAccess?: boolean }) =>
     request<ApiAdminPayment>(`/admin/payments/${encodeURIComponent(id)}/refund`, { method: "POST", body }),
   paymentStatus: () => request<{ enabled: boolean; gateway: string; currency: string }>("/payments/status"),
+
+  /* ---------------------------- notifications ---------------------------- */
+  notifications: (params: { status?: string; channel?: string; templateKey?: string; userId?: string; page?: number; limit?: number } = {}) =>
+    request<Paged<ApiNotification> & { byStatus: Record<string, number> }>(`/admin/notifications${qs(params)}`),
+  notificationStatus: () => request<ApiNotificationStatus>("/admin/notifications/status"),
+  dispatchNotifications: () =>
+    request<{ processed: number; sent: number; failed: number }>("/admin/notifications/dispatch", { method: "POST" }),
+  resendNotification: (id: string) =>
+    request<{ ok: true }>(`/admin/notifications/${encodeURIComponent(id)}/resend`, { method: "POST" }),
+  notificationTemplates: () => request<{ templates: ApiNotificationTemplate[] }>("/admin/notifications/templates"),
+  updateNotificationTemplate: (key: string, body: { title?: string | null; body?: string; enabled?: boolean }) =>
+    request<{ template: ApiNotificationTemplate }>(`/admin/notifications/templates/${encodeURIComponent(key)}`, { method: "PATCH", body }),
+  notificationTest: (to: string) =>
+    request<{ ok: boolean; channel: string; provider?: string; messageId?: string; error?: string }>("/admin/notifications/test", { method: "POST", body: { to } }),
 
   /* ------------------------------ video ------------------------------ */
   spotplayerStatus: () => request<ApiSpotplayerStatus>("/admin/spotplayer/status"),

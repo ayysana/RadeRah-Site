@@ -19,3 +19,8 @@ process.env.PORT = '4000';
 // disabled path override PAYMENT_GATEWAY_CLIENT with DisabledGateway.
 process.env.PAYMENT_ENABLED = 'true';
 process.env.PAYMENT_GATEWAY = 'mock';
+// Notifications: the console providers record deliveries without a network;
+// the background worker is off so suites dispatch explicitly.
+process.env.SMS_PROVIDER = 'console';
+process.env.EMAIL_PROVIDER = 'console';
+process.env.NOTIFICATION_WORKER = 'false';

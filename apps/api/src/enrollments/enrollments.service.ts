@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -17,6 +18,10 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { toPublicField } from '../catalog/catalog.service.js';
 import { SpotplayerService } from '../spotplayer/spotplayer.service.js';
 import { AdminSettingsService } from '../admin/admin-settings.service.js';
+import { NotificationService } from '../notifications/notification.service.js';
+import { formatJalaliDate, faDigits } from '../common/jalali.js';
+import { ConfigService } from '@nestjs/config';
+import type { EnvironmentVariables } from '../config/env.validation.js';
 import type {
   AdminCreateEnrollmentDto,
   AdminUpdateEnrollmentDto,
@@ -26,11 +31,15 @@ import type {
 
 @Injectable()
 export class EnrollmentsService {
+  private readonly logger = new Logger(EnrollmentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly spotplayer: SpotplayerService,
     private readonly settings: AdminSettingsService,
+    private readonly notifications: NotificationService,
+    private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
   /** Default enrollment validity from system settings (null = no expiry). */
@@ -88,6 +97,13 @@ export class EnrollmentsService {
       entityType: 'enrollment',
       entityId: enrollment.id,
       metadata: { courseId: course.id },
+    });
+    await this.notifyEnrollment({
+      userId,
+      courseId: course.id,
+      courseTitle: course.title,
+      enrollmentId: enrollment.id,
+      expiresAt: enrollment.expiresAt,
     });
     return this.serializeEnrollment(enrollment);
   }
@@ -342,6 +358,15 @@ export class EnrollmentsService {
       entityId: enrollment.id,
       metadata: { studentId: dto.userId, courseId: dto.courseId },
     });
+    if (enrollment.status === EnrollmentStatus.ACTIVE) {
+      await this.notifyEnrollment({
+        userId: dto.userId,
+        courseId: dto.courseId,
+        courseTitle: course.title,
+        enrollmentId: enrollment.id,
+        expiresAt: enrollment.expiresAt,
+      });
+    }
     return this.serializeEnrollment(enrollment);
   }
 
@@ -385,6 +410,45 @@ export class EnrollmentsService {
   }
 
   /* ============================== helpers ============================== */
+
+  /**
+   * Enrollment confirmation (SMS) and course-access instructions (e-mail).
+   * Failures are logged, never surfaced to the student: the enrollment
+   * itself is already persisted.
+   */
+  private async notifyEnrollment(input: {
+    userId: string;
+    courseId: string;
+    courseTitle: string;
+    enrollmentId: string;
+    expiresAt: Date | null;
+  }): Promise<void> {
+    const expiry = input.expiresAt
+      ? ` اعتبار این ثبت‌نام تا ${formatJalaliDate(input.expiresAt)} است.`
+      : '';
+    try {
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'enrollment.confirmed',
+        userId: input.userId,
+        variables: { courseTitle: input.courseTitle, expiry },
+        entityType: 'enrollment',
+        entityId: input.enrollmentId,
+      });
+      await this.notifications.enqueueAndDispatch({
+        templateKey: 'course.access',
+        userId: input.userId,
+        variables: {
+          courseTitle: input.courseTitle,
+          expiry,
+          deviceLimit: faDigits(this.config.get('SPOTPLAYER_DEVICE_LIMIT', { infer: true })),
+        },
+        entityType: 'enrollment',
+        entityId: input.enrollmentId,
+      });
+    } catch (error) {
+      this.logger.warn(`Enrollment notification failed: ${String(error)}`);
+    }
+  }
 
   /**
    * Ends every ACTIVE video license of one student in one course: the local

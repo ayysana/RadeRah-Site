@@ -108,7 +108,7 @@ Files are git-ignored; only `*.env.example` templates are committed.
 | File | Used by | Content |
 | --- | --- | --- |
 | `.env` | docker compose | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` |
-| `apps/api/.env` | API runtime | `NODE_ENV`, `PORT`, `DATABASE_URL`, `APP_SECRET`, `OTP_DELIVERY`, `SESSION_TTL_HOURS`, `CORS_ORIGIN` |
+| `apps/api/.env` | API runtime | `NODE_ENV`, `PORT`, `DATABASE_URL`, `APP_SECRET`, `OTP_DELIVERY`, `SESSION_TTL_HOURS`, `CORS_ORIGIN`, plus the SpotPlayer (`SPOTPLAYER_*`), storage (`STORAGE_*`/`S3_*`), payment (`PAYMENT_*`) and notification (`SMS_*`, `EMAIL_*`, `SMTP_*`) settings — see `apps/api/.env.example` |
 
 The API validates its environment at boot and refuses to start on invalid
 configuration (fail fast) — including a missing/short `APP_SECRET` and a
@@ -123,9 +123,11 @@ variables.
   hashed (HMAC-SHA256 keyed with `APP_SECRET` — raw codes are never stored),
   capped at 5 wrong attempts, and rate-limited per phone (60 s cooldown,
   5/hour) and per IP (30/hour).
-- **SMS delivery is not implemented.** With the default `OTP_DELIVERY=none`,
-  OTP requests fail; `console` is for development and rejected in production.
-  Student login requires a real SMS provider before production use.
+- **SMS delivery** is integrated but disabled until a gateway is configured:
+  with the default `OTP_DELIVERY=none`, OTP requests fail honestly;
+  `OTP_DELIVERY=sms` delivers through `SMS_PROVIDER` (Kavenegar, a generic
+  HTTP gateway, …); `console` is for development and rejected in production.
+  See `docs/notifications.md`.
 - **Staff** (editor/admin/superadmin) sign in with an email + Argon2id
   password and a mandatory TOTP second factor. Ten one-time recovery codes
   are issued at enrollment. Recovery requires the password and a code,
