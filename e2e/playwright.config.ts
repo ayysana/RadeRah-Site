@@ -43,6 +43,8 @@ const API_BOOT = [
 
 export default defineConfig({
   testDir: ".",
+  // staging.spec.ts belongs to the production-shape staging config only.
+  testIgnore: "**/staging.spec.ts",
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
