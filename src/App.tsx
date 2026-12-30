@@ -5,11 +5,9 @@ import { StoreProvider, useStore } from "./lib/store";
 
 /* صفحات با تقسیم کد (lazy) بارگذاری می‌شوند تا بستهٔ اولیهٔ سایت کوچک بماند */
 const Home = lazy(() => import("./pages/Home"));
-const Konkur = lazy(() => import("./pages/Konkur"));
-const Seminars = lazy(() => import("./pages/Seminars").then((m) => ({ default: m.Seminars })));
-const SeminarDetail = lazy(() => import("./pages/Seminars").then((m) => ({ default: m.SeminarDetail })));
-const Courses = lazy(() => import("./pages/Courses").then((m) => ({ default: m.Courses })));
-const CourseDetail = lazy(() => import("./pages/Courses").then((m) => ({ default: m.CourseDetail })));
+const ComingSoon = lazy(() => import("./pages/ComingSoon"));
+const Courses = lazy(() => import("./pages/EngineeringCourses").then((m) => ({ default: m.EngineeringCourses })));
+const CourseDetail = lazy(() => import("./pages/EngineeringCourses").then((m) => ({ default: m.EngineeringCourseDetail })));
 const Learn = lazy(() => import("./pages/Learn"));
 const Files = lazy(() => import("./pages/Files"));
 const Articles = lazy(() => import("./pages/Articles"));
@@ -78,9 +76,8 @@ export default function App() {
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route path="/konkur" element={<Konkur />} />
-            <Route path="/seminars" element={<Seminars />} />
-            <Route path="/seminars/:id" element={<SeminarDetail />} />
+            <Route path="/seminars" element={<ComingSoon />} />
+            <Route path="/seminars/:id" element={<ComingSoon />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:slug" element={<CourseDetail />} />
             <Route

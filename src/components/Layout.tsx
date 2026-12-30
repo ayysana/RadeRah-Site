@@ -5,7 +5,6 @@ import { Avatar, IcCheck, IcLogo, IcMenu, IcOut, IcX, IcMsg } from "../lib/ui";
 
 const NAV = [
   { to: "/", label: "خانه" },
-  { to: "/konkur", label: "کنکور و مشاوره" },
   { to: "/seminars", label: "معرفی رشته‌ها" },
   { to: "/courses", label: "دوره‌ها" },
   { to: "/files", label: "فایل‌های آموزشی" },
@@ -179,7 +178,7 @@ function Footer() {
             <span className="font-display text-3xl text-slate-50">رَدِ راه</span>
           </div>
           <p className="mt-4 max-w-xs text-sm leading-7 text-slate-400">
-            از انتخاب رشته تا روز کنکور، کنار توایم؛ مشاورهٔ تخصصی، سمینارهای معرفی رشته و دوره‌های جامع برای سه مسیر ریاضی، تجربی و انسانی.
+            آموزش تخصصی مهندسی، دوره‌های صنعت خودرو و منابع آموزشی برای همراهی با مسیر یادگیری شما.
           </p>
           <div className="mt-5 flex gap-2">
             {["تلگرام", "اینستاگرام", "یوتیوب"].map((s) => (
@@ -205,10 +204,7 @@ function Footer() {
         <div>
           <h4 className="font-display text-lg text-slate-100">مسیرها</h4>
           <ul className="mt-4 space-y-2.5 text-sm text-slate-400">
-            <li><Link to="/konkur" className="transition hover:text-turq">مشاوره کنکور تجربی</Link></li>
-            <li><Link to="/konkur" className="transition hover:text-turq">مشاوره کنکور ریاضی</Link></li>
-            <li><Link to="/konkur" className="transition hover:text-turq">مشاوره کنکور انسانی</Link></li>
-            <li><Link to="/seminars" className="transition hover:text-turq">سمینارهای معرفی رشته</Link></li>
+            <li><Link to="/seminars" className="transition hover:text-turq">معرفی رشته‌ها · به‌زودی</Link></li>
             <li><Link to="/courses" className="transition hover:text-turq">دوره‌های تخصصی</Link></li>
           </ul>
         </div>
@@ -223,7 +219,7 @@ function Footer() {
         </div>
       </div>
       <div className="border-t border-slate-800/70 py-5 text-center text-xs text-slate-500">
-        © ۱۴۰۵ رَدِ راه — تمامی حقوق محفوظ است. ساخته‌شده با ♥ برای بچه‌های کنکوری
+        © ۱۴۰۵ رَدِ راه — تمامی حقوق محفوظ است.
       </div>
     </footer>
   );

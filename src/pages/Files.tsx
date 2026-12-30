@@ -29,7 +29,7 @@ function triggerDownload(url: string, fileName: string): void {
 export default function Files() {
   useMeta({
     title: "جزوه‌ها و فایل‌های آموزشی | رَدِ راه",
-    description: "جزوه‌ها، خلاصه‌ها و فایل‌های آموزشی رایگان کنکور؛ مرتب‌شده بر اساس درس، رشته و دوره.",
+    description: "جزوه‌ها و فایل‌های آموزشی، مرتب‌شده بر اساس موضوع و دوره.",
     path: "/files",
   });
   const { toast } = useStore();
@@ -97,7 +97,7 @@ export default function Files() {
         </span>
         <h1 className="font-display text-3xl text-slate-50 sm:text-4xl">فایل‌های آموزشی</h1>
         <p className="max-w-2xl text-sm leading-8 text-slate-400">
-          جزوه‌ها، خلاصه‌ها و منابع مطالعهٔ کنکور؛ دسته‌بندی‌شده بر اساس درس، موضوع و دوره.
+          جزوه‌ها، خلاصه‌ها و منابع آموزشی؛ دسته‌بندی‌شده بر اساس موضوع و دوره.
         </p>
       </div>
 

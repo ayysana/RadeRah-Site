@@ -8,8 +8,8 @@ import { IcArrow, IcBook, IcChev, IcEye, IcSearch, IcX } from "../lib/ui";
 
 export default function Articles() {
   useMeta({
-    title: "مقالات آموزشی کنکور | رَدِ راه",
-    description: "مقالات راهنمای داوطلبان کنکور: برنامه‌ریزی، انتخاب رشته و تکنیک‌های تست‌زنی برای ریاضی، تجربی و انسانی.",
+    title: "مجلهٔ آموزشی | رَدِ راه",
+    description: "مقالات و راهنماهای آموزشی دربارهٔ مهندسی، صنعت و فناوری.",
     path: "/articles",
   });
   const [search, setSearch] = useState("");
@@ -53,7 +53,7 @@ export default function Articles() {
         </span>
         <h1 className="font-display text-3xl text-slate-50 sm:text-4xl">مقالات و محتوای آموزشی</h1>
         <p className="max-w-2xl text-sm leading-8 text-slate-400">
-          تجربه‌ها، راهنماها و نکته‌های مطالعه برای کنکور و انتخاب رشته؛ از تیم آموزشی رَدِ راه.
+          مقاله‌ها، راهنماها و محتوای آموزشی دربارهٔ مهندسی، صنعت و فناوری.
         </p>
       </div>
 
