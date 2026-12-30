@@ -24,4 +24,17 @@ describe("article detail", () => {
     expect(screen.getByText("متن مقاله")).toBeTruthy();
     expect(document.title).toContain("عنوان مقاله");
   });
+
+  it("shows the cover once and preserves its caption", async () => {
+    vi.mocked(contentApi.article).mockResolvedValue({
+      id: "1", slug: "example", title: "عنوان", excerpt: null,
+      coverImageUrl: "/api/v1/content/image?key=cover", category: null, tags: [], seoTitle: null,
+      seoDescription: null, status: "PUBLISHED", viewCount: 0, publishedAt: null,
+      createdAt: "2026-01-01", updatedAt: "2026-01-01", author: null, related: [],
+      content: '<figure><img src="/api/v1/content/image?key=cover" alt="کاور"><figcaption>توضیح تصویر</figcaption></figure><p>متن</p>',
+    });
+    render(<MemoryRouter initialEntries={["/articles/example"]}><Routes><Route path="/articles/:slug" element={<ArticleDetail />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText("توضیح تصویر")).toBeTruthy();
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+  });
 });

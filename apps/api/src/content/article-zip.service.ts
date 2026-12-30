@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { posix } from 'node:path';
 import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 import * as yauzl from 'yauzl';
+import sharp from 'sharp';
 import type { UploadedFileLike } from '../common/file-signature.js';
 import { ArticlesService } from './articles.service.js';
 
@@ -56,8 +57,9 @@ async function readZip(buffer: Buffer): Promise<Map<string, Buffer>> {
 export class ArticleZipService {
   constructor(private readonly articles: ArticlesService) {}
 
-  async import(file: UploadedFileLike, actorId: string) {
+  async import(file: UploadedFileLike, actorId: string, articleId?: string) {
     if (!file?.buffer || !file.originalname.toLowerCase().endsWith('.zip')) throw new BadRequestException('یک فایل ZIP انتخاب کنید.');
+    if (articleId) await this.articles.adminGet(articleId);
     const files = await readZip(file.buffer);
     const metadataPaths = [...files.keys()].filter((name) => name === 'metadata.json' || name.endsWith('/metadata.json'));
     if (metadataPaths.length !== 1) throw new BadRequestException('ZIP باید دقیقاً یک فایل metadata.json داشته باشد.');
@@ -92,22 +94,38 @@ export class ArticleZipService {
       const path = assetPath(name);
       const previous = uploaded.get(path);
       if (previous) return previous;
-      const data = files.get(path);
+      let data = files.get(path);
       const ext = posix.extname(path).toLowerCase();
-      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ['.jpg', '.jpeg'].includes(ext) ? 'image/jpeg' : '';
+      let mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ['.jpg', '.jpeg'].includes(ext) ? 'image/jpeg' : '';
+      let originalname = posix.basename(path);
+      if (data && ext === '.svg') {
+        const svg = data.toString('utf8');
+        if (data.length > 1024 * 1024 || /<!|<\?xml-stylesheet|\b(?:href|src)\s*=|url\s*\(|<(?:image|use|script|style|foreignObject)\b/i.test(svg)) {
+          throw new BadRequestException('تصویر SVG شامل محتوای پشتیبانی‌نشده است.');
+        }
+        try {
+          data = await sharp(data, { limitInputPixels: 16_000_000 }).timeout({ seconds: 5 }).png().toBuffer();
+        } catch {
+          throw new BadRequestException('تبدیل تصویر SVG ناموفق بود.');
+        }
+        mime = 'image/png';
+        originalname = `${posix.basename(path, ext)}.png`;
+      }
       if (!data || !mime) throw new BadRequestException(`تصویر پشتیبانی نمی‌شود یا پیدا نشد: ${name}`);
-      const result = await this.articles.uploadImage({ originalname: posix.basename(path), mimetype: mime, size: data.length, buffer: data }, actorId);
+      const result = await this.articles.uploadImage({ originalname, mimetype: mime, size: data.length, buffer: data }, actorId);
       uploaded.set(path, result.url);
       return result.url;
     };
     for (const image of images) {
       const src = image.attrs.find((attr) => attr.name === 'src');
       if (!src || /^(https?:|\/)/i.test(src.value)) continue;
-      if (src.value.toLowerCase().endsWith('.svg')) { image.attrs = image.attrs.filter((attr) => attr.name !== 'src'); warnings.push('تصویر SVG وارد نشد.'); continue; }
       src.value = await upload(src.value);
     }
     const cover = typeof metadata.cover === 'string' ? await upload(metadata.cover) : undefined;
-    const result = await this.articles.adminCreate({ title: metadata.title, slug: typeof metadata.slug === 'string' ? metadata.slug : undefined, excerpt: typeof metadata.description === 'string' ? metadata.description : undefined, seoDescription: typeof metadata.description === 'string' ? metadata.description : undefined, coverImageUrl: cover, content: serialize(article) }, actorId);
+    const data = { title: metadata.title, excerpt: typeof metadata.description === 'string' ? metadata.description : undefined, seoDescription: typeof metadata.description === 'string' ? metadata.description : undefined, coverImageUrl: cover, content: serialize(article) };
+    const result = articleId
+      ? await this.articles.adminUpdate(articleId, data, actorId)
+      : await this.articles.adminCreate({ ...data, slug: typeof metadata.slug === 'string' ? metadata.slug : undefined }, actorId);
     warnings.push('اسکریپت‌ها و ابزارهای تعاملی وارد نمی‌شوند.');
     return { article: result, warnings };
   }

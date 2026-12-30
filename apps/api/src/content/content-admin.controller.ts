@@ -130,6 +130,13 @@ export class ArticlesAdminController {
     return this.articleZip.import(file, user.id);
   }
 
+  @Post(':id/import-zip')
+  @Roles(Role.ADMIN)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
+  replaceFromZip(@Param('id') id: string, @UploadedFile() file: UploadedFileLike, @CurrentUser() user: CurrentUserType) {
+    return this.articleZip.import(file, user.id, id);
+  }
+
   @Patch(':id')
   update(
     @Param('id') id: string,

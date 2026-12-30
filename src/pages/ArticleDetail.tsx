@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { useMemo } from "react";
 import { contentApi, type ApiArticleDetail } from "../lib/content";
 import { fa, jDate } from "../lib/data";
 import { useMeta } from "../lib/seo";
@@ -16,6 +17,16 @@ export default function ArticleDetail() {
   );
 
   const loadedArticle = articleState.data;
+  const bodyHtml = useMemo(() => {
+    if (!loadedArticle) return "";
+    const document = new DOMParser().parseFromString(loadedArticle.content, "text/html");
+    document.body.querySelectorAll('img:not([src]), img[src=""]').forEach((image) => image.remove());
+    const firstImage = document.body.querySelector("figure:first-child img");
+    if (firstImage && loadedArticle.coverImageUrl && firstImage.getAttribute("src") === loadedArticle.coverImageUrl) {
+      firstImage.remove();
+    }
+    return document.body.innerHTML;
+  }, [loadedArticle]);
   useMeta({
     title: loadedArticle ? `${loadedArticle.title} | مجلهٔ رَدِ راه` : "مقاله | رَدِ راه",
     description: loadedArticle?.seoDescription ?? loadedArticle?.excerpt ?? "مقالات راهنمای داوطلبان کنکور در رَدِ راه.",
@@ -58,15 +69,16 @@ export default function ArticleDetail() {
 
 
   return (
-    <article className="mx-auto max-w-3xl px-4 pb-24 pt-28 sm:px-6">
+    <article className="article-page mx-auto max-w-5xl px-4 pb-24 pt-28 sm:px-8">
       <Link
         to="/articles"
-        className="inline-flex items-center gap-2 text-xs font-bold text-slate-400 transition hover:text-turq"
+        className="inline-flex items-center gap-2 text-xs font-bold text-turq transition hover:text-teal-200"
       >
         <IcArrow className="h-4 w-4 rotate-180" /> همهٔ مقالات
       </Link>
 
-      <header className="mt-5">
+      <header className="article-header mt-8 max-w-4xl">
+        <p className="mb-5 text-xs font-black tracking-wide text-saff">مجلهٔ رَدِ راه <span className="px-2 text-slate-600">/</span> {article.category?.name ?? "مقالات"}</p>
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-black">
           {article.category && (
             <Link
@@ -87,11 +99,11 @@ export default function ArticleDetail() {
           </span>
         </div>
 
-        <h1 className="mt-4 font-display text-3xl leading-[1.4] text-slate-50 sm:text-4xl">
+        <h1 className="mt-5 font-display text-3xl leading-[1.6] text-slate-50 sm:text-5xl sm:leading-[1.55]">
           {article.title}
         </h1>
         {article.excerpt && (
-          <p className="mt-4 text-base leading-9 text-slate-400">{article.excerpt}</p>
+          <p className="mt-5 max-w-3xl text-base leading-9 text-slate-300 sm:text-lg sm:leading-10">{article.excerpt}</p>
         )}
         {article.author?.name && (
           <p className="mt-4 text-xs font-bold text-slate-500">
@@ -101,7 +113,7 @@ export default function ArticleDetail() {
       </header>
 
       {article.coverImageUrl && (
-        <div className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
+        <div className="mt-9 overflow-hidden rounded-2xl border border-slate-700/70 bg-ink2 sm:mt-12">
           <img
             src={article.coverImageUrl}
             alt={article.title}
@@ -110,10 +122,8 @@ export default function ArticleDetail() {
         </div>
       )}
 
-      <div
-        className="article-body mt-9"
-        dangerouslySetInnerHTML={{ __html: article.content }}
-      />
+      <div className="article-content mx-auto max-w-3xl">
+        <div className="article-body mt-10 sm:mt-14" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
 
       {article.tags.length > 0 && (
         <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-6">
@@ -150,6 +160,7 @@ export default function ArticleDetail() {
           </div>
         </section>
       )}
+      </div>
     </article>
   );
 }

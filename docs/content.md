@@ -127,9 +127,13 @@ Admins can select **بارگذاری ZIP** in the articles panel to create a dra
 an archive containing one `metadata.json` and its referenced HTML and images.
 The archive may contain a single enclosing folder. Metadata requires `title`
 and may specify `slug`, `description`, `file` (defaults to `index.html`), and
-`cover`. Local PNG, JPEG, and WebP images are uploaded to article storage; SVG
-images and interactive scripts are not imported. The HTML is sanitized using
+`cover`. Local PNG, JPEG, and WebP images are uploaded to article storage;
+supported SVG illustrations are converted to PNG. SVGs with external references
+or embedded active content are rejected. Interactive scripts are not imported. The HTML is sanitized using
 the normal article rules. Review the draft and publish it from the panel.
+To refresh an existing article, use **جایگزینی با ZIP** on that article. This
+replaces its title, body, description and supplied cover while keeping its URL,
+publication status, author, category, tags and view count.
 ZIP uploads are limited to 25 MiB compressed and 40 MiB uncompressed.
 
 The owner's existing articles do not need to be re-typed into the editor. Put

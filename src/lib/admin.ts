@@ -698,6 +698,11 @@ export const admin = {
     form.append("file", file);
     return requestForm<{ article: ApiAdminArticle; warnings: string[] }>("/admin/articles/import-zip", form);
   },
+  replaceArticleZip: (id: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestForm<{ article: ApiAdminArticle; warnings: string[] }>(`/admin/articles/${encodeURIComponent(id)}/import-zip`, form);
+  },
   uploadArticleImage: (file: File) => {
     const form = new FormData();
     form.append("image", file);

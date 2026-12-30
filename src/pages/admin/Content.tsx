@@ -48,6 +48,8 @@ function Articles() {
   const [editing, setEditing] = useState<ApiAdminArticle | "new" | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const zipRef = useRef<HTMLInputElement>(null);
+  const replaceZipRef = useRef<HTMLInputElement>(null);
+  const [replaceId, setReplaceId] = useState<string | null>(null);
   const { busy, run } = useAdminAction();
   useEffect(() => { const t = setTimeout(() => { setDebounced(search); setPage(1); }, 350); return () => clearTimeout(t); }, [search]);
   const q = useAdminQuery(() => admin.articles({ search: debounced, status, page, limit: 20 }), [debounced, status, page]);
@@ -65,6 +67,7 @@ function Articles() {
   return (
     <Card title="مقالات" action={<div className="flex gap-2">{(user?.apiRole === "ADMIN" || user?.apiRole === "SUPERADMIN") && <><input ref={zipRef} type="file" accept=".zip,application/zip" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setImportWarnings([]); const result = await run(() => admin.importArticleZip(file), "مقاله به صورت پیش‌نویس ساخته شد."); if (result) { setImportWarnings(result.warnings); setStatus(""); setSearch(""); setDebounced(""); setPage(1); q.reload(); } }} /><button disabled={busy} onClick={() => zipRef.current?.click()} className="btn-ghost !py-2 text-sm">بارگذاری ZIP</button></>}<button onClick={() => setEditing("new")} className="btn-turq !py-2 text-sm"><IcPlus className="h-4 w-4" /> مقالهٔ جدید</button></div>}>
       {importWarnings.length > 0 && <p role="status" className="mb-4 text-sm text-saff">{importWarnings.join(' ')}</p>}
+      <input ref={replaceZipRef} type="file" accept=".zip,application/zip" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file || !replaceId) return; setImportWarnings([]); const result = await run(() => admin.replaceArticleZip(replaceId, file), "محتوای مقاله جایگزین شد."); if (result) { setImportWarnings(result.warnings); q.reload(); } setReplaceId(null); }} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="جستجوی عنوان…" />
         <Select label="وضعیت" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: "", label: "همهٔ وضعیت‌ها" }, { value: "DRAFT", label: "پیش‌نویس" }, { value: "PUBLISHED", label: "منتشرشده" }, { value: "ARCHIVED", label: "بایگانی" }]} />
@@ -88,6 +91,7 @@ function Articles() {
                 <Td>
                   <div className="flex flex-wrap gap-1.5">
                     <button onClick={() => run(async () => { const d = await admin.article(row.id); if (d) setEditing(d); })} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs hover:border-turq hover:text-turq">ویرایش</button>
+                    {(user?.apiRole === "ADMIN" || user?.apiRole === "SUPERADMIN") && <button disabled={busy} onClick={() => { if (!window.confirm("عنوان، متن، خلاصه و تصویر این مقاله با محتوای ZIP جایگزین می‌شود. ادامه می‌دهی؟")) return; setReplaceId(row.id); replaceZipRef.current?.click(); }} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs hover:border-turq hover:text-turq">جایگزینی با ZIP</button>}
                     {row.status !== "PUBLISHED" && <button disabled={busy} onClick={() => act(row, "publish")} className="rounded-lg border border-turq/40 px-2.5 py-1 text-xs text-turq hover:bg-turq/10">انتشار</button>}
                     {row.status === "PUBLISHED" && <button disabled={busy} onClick={() => act(row, "archive")} className="rounded-lg border border-saff/40 px-2.5 py-1 text-xs text-saff hover:bg-saff/10">بایگانی</button>}
                     <a href={`#/articles/${row.slug}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs hover:border-turq hover:text-turq">مشاهده</a>

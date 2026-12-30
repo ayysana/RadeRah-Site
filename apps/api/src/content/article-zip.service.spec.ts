@@ -59,4 +59,46 @@ describe('article ZIP import', () => {
     const buffer = zip({ 'index.html': '<article>Body</article>' });
     await expect(service.import({ originalname: 'bad.zip', mimetype: 'application/zip', size: buffer.length, buffer }, 'admin')).rejects.toThrow();
   });
+
+  it('converts a local SVG illustration to a PNG image', async () => {
+    const uploadImage = vi.fn().mockResolvedValue({ url: '/api/v1/content/image?key=diagram' });
+    const adminCreate = vi.fn().mockResolvedValue({ id: 'article' });
+    const service = new ArticleZipService({ uploadImage, adminCreate } as unknown as ArticlesService);
+    const buffer = zip({
+      'metadata.json': JSON.stringify({ title: 'Diagram' }),
+      'index.html': '<article><p>Body</p><figure><img src="diagram.svg"></figure></article>',
+      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>',
+    });
+    await service.import({ originalname: 'article.zip', mimetype: 'application/zip', size: buffer.length, buffer }, 'admin');
+    const uploaded = uploadImage.mock.calls[0][0];
+    expect(uploaded.originalname).toBe('diagram.png');
+    expect(uploaded.mimetype).toBe('image/png');
+    expect(uploaded.buffer.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(adminCreate.mock.calls[0][0].content).toContain('/api/v1/content/image?key=diagram');
+  });
+
+  it('rejects SVGs that refer to external resources', async () => {
+    const service = new ArticleZipService({} as ArticlesService);
+    const buffer = zip({
+      'metadata.json': JSON.stringify({ title: 'Diagram' }),
+      'index.html': '<article><img src="diagram.svg"></article>',
+      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/image.png"/></svg>',
+    });
+    await expect(service.import({ originalname: 'article.zip', mimetype: 'application/zip', size: buffer.length, buffer }, 'admin')).rejects.toThrow();
+  });
+
+  it('replaces content on the selected article without changing its status or URL', async () => {
+    const adminGet = vi.fn().mockResolvedValue({ id: 'article' });
+    const adminUpdate = vi.fn().mockResolvedValue({ id: 'article' });
+    const service = new ArticleZipService({ adminGet, adminUpdate } as unknown as ArticlesService);
+    const buffer = zip({
+      'metadata.json': JSON.stringify({ title: 'Updated', slug: 'different-slug' }),
+      'index.html': '<article><p>Updated body</p></article>',
+    });
+    await service.import({ originalname: 'article.zip', mimetype: 'application/zip', size: buffer.length, buffer }, 'admin', 'article');
+    expect(adminGet).toHaveBeenCalledWith('article');
+    expect(adminUpdate).toHaveBeenCalledWith('article', expect.objectContaining({ title: 'Updated', content: '<p>Updated body</p>' }), 'admin');
+    expect(adminUpdate.mock.calls[0][1]).not.toHaveProperty('slug');
+    expect(adminUpdate.mock.calls[0][1]).not.toHaveProperty('status');
+  });
 });
