@@ -15,6 +15,14 @@ export default function ArticleDetail() {
     [slug],
   );
 
+  const loadedArticle = articleState.data;
+  useMeta({
+    title: loadedArticle ? `${loadedArticle.title} | مجلهٔ رَدِ راه` : "مقاله | رَدِ راه",
+    description: loadedArticle?.seoDescription ?? loadedArticle?.excerpt ?? "مقالات راهنمای داوطلبان کنکور در رَدِ راه.",
+    path: `/articles/${slug}`,
+    type: "article",
+  });
+
   if (articleState.loading) {
     return (
       <section className="mx-auto max-w-3xl px-4 pb-24 pt-28 sm:px-6">
@@ -47,12 +55,6 @@ export default function ArticleDetail() {
   }
 
   const article = articleState.data;
-  useMeta({
-    title: article ? `${article.title} | مجلهٔ رَدِ راه` : "مقاله | رَدِ راه",
-    description: article?.seoDescription ?? article?.excerpt ?? "مقالات راهنمای داوطلبان کنکور در رَدِ راه.",
-    path: `/articles/${slug}`,
-    type: "article",
-  });
 
 
   return (
