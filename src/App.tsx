@@ -91,6 +91,7 @@ export default function App() {
             <Route path="/payment/result" element={<PaymentResult />} />
             <Route path="/files" element={<Files />} />
             <Route path="/articles" element={<Articles />} />
+            <Route path="/learn/articles" element={<Articles />} />
             <Route path="/articles/:slug" element={<ArticleDetail />} />
             <Route
               path="/learn/:slug"
