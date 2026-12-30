@@ -198,23 +198,23 @@ export class AuthService {
 
     const { userId } = await this.otp.verifyOtp(phone, code);
 
-    const user = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        lastLoginAt: new Date(),
-        ...(name
-          ? { firstName: name.trim().slice(0, 100) }
-          : {}),
-      },
-    });
-
-    if (user.status === 'DISABLED') {
-      throw new ForbiddenException('این حساب توسط مدیریت مسدود شده است.');
-    }
-
-    const session = await this.sessions.createSession(user.id, {
-      ip: request.ip,
-      userAgent: request.headers['user-agent'],
+    const { user, session } = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      if (existing.status === 'DISABLED') {
+        throw new ForbiddenException('این حساب توسط مدیریت مسدود شده است.');
+      }
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: {
+          lastLoginAt: new Date(),
+          ...(name ? { firstName: name.trim().slice(0, 100) } : {}),
+        },
+      });
+      const session = await this.sessions.createSession(user.id, {
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+      }, tx);
+      return { user, session };
     });
     this.attachSessionCookies(response, session);
 

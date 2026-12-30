@@ -23,6 +23,7 @@ import { NotificationService } from '../notifications/notification.service.js';
 import { formatJalaliDateTime } from '../common/jalali.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { visibleUsers } from './visible-users.js';
 import {
   CreateStaffDto,
   QueryUsersDto,
@@ -80,7 +81,7 @@ export class AdminUsersService {
 
   async listUsers(query: QueryUsersDto) {
     const options = pageOptions(query.page, query.limit);
-    const where: Prisma.UserWhereInput = {};
+    const where: Prisma.UserWhereInput = { AND: [visibleUsers] };
     if (query.role) where.role = query.role;
     if (query.status) where.status = query.status;
     if (query.search?.trim()) {

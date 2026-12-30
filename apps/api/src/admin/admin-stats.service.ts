@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SpotplayerClient } from '../spotplayer/spotplayer.client.js';
 import { Role } from '../generated/prisma/enums.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { visibleUsers } from './visible-users.js';
 
 export interface AdminOverview {
   generatedAt: string;
@@ -103,10 +104,10 @@ export class AdminStatsService {
       series,
       recentActivity,
     ] = await Promise.all([
-      this.prisma.user.groupBy({ by: ['role'], _count: { _all: true } }),
-      this.prisma.user.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.user.count({ where: { role: Role.STUDENT, createdAt: { gte: today } } }),
-      this.prisma.user.count({ where: { role: Role.STUDENT, createdAt: { gte: since30 } } }),
+      this.prisma.user.groupBy({ by: ['role'], where: visibleUsers, _count: { _all: true } }),
+      this.prisma.user.groupBy({ by: ['status'], where: visibleUsers, _count: { _all: true } }),
+      this.prisma.user.count({ where: { AND: [visibleUsers], role: Role.STUDENT, createdAt: { gte: today } } }),
+      this.prisma.user.count({ where: { AND: [visibleUsers], role: Role.STUDENT, createdAt: { gte: since30 } } }),
       this.prisma.course.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.category.count(),
       this.prisma.instructor.count(),
@@ -232,7 +233,7 @@ export class AdminStatsService {
     const untilExclusive = new Date(until.getTime() + DAY_MS);
     const [students, payments] = await Promise.all([
       this.prisma.user.findMany({
-        where: { role: Role.STUDENT, createdAt: { gte: since, lt: untilExclusive } },
+        where: { AND: [visibleUsers], role: Role.STUDENT, createdAt: { gte: since, lt: untilExclusive } },
         select: { createdAt: true },
       }),
       this.prisma.payment.findMany({
@@ -342,7 +343,7 @@ export class AdminReportsService {
         },
       }),
       this.prisma.user.findMany({
-        where: { role: Role.STUDENT, createdAt: { gte: since } },
+        where: { AND: [visibleUsers], role: Role.STUDENT, createdAt: { gte: since } },
         select: { createdAt: true },
       }),
       this.prisma.seminar.count({

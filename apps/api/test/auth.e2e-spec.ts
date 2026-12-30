@@ -11,6 +11,7 @@ import {
 } from '../src/common/crypto.js';
 import { OTP_SENDER, type OtpSender } from '../src/auth/otp-sender.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { AdminUsersService } from '../src/admin/admin-users.service.js';
 
 /**
  * Authentication & authorization integration suite — runs the real
@@ -81,6 +82,31 @@ describe('Authentication & authorization (e2e, real database)', () => {
   /* ------------------------------ students ------------------------------ */
 
   describe('student OTP login', () => {
+    it('lists a new student only after successful OTP verification', async () => {
+      const users = app.get(AdminUsersService);
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/otp/request')
+        .set('Origin', ORIGIN)
+        .send({ phone })
+        .expect(200);
+
+      expect((await users.listUsers({ search: phone })).total).toBe(0);
+      const code = captor.lastFor(phone)!;
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/otp/verify')
+        .set('Origin', ORIGIN)
+        .send({ phone, code: code === '000000' ? '000001' : '000000', name: 'Test Student' })
+        .expect(401);
+      expect((await users.listUsers({ search: phone })).total).toBe(0);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/otp/verify')
+        .set('Origin', ORIGIN)
+        .send({ phone, code, name: 'Test Student' })
+        .expect(200);
+      expect((await users.listUsers({ search: phone })).total).toBe(1);
+    });
+
     it('issues a code and signs a new student in (auto-registration)', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/otp/request')
