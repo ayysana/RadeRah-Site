@@ -76,7 +76,7 @@ jobs:
   # the config boots the built API + the Vite dev server itself and reads the
   # console-delivered login codes from the API log. See docs/browser-testing.md.
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:18-alpine
