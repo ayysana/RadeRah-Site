@@ -5,6 +5,7 @@ import { OptionalSessionGuard } from '../common/security/optional-session.guard.
 import { StorageModule } from '../storage/storage.module.js';
 import { ArticlesController } from './articles.controller.js';
 import { ArticlesService } from './articles.service.js';
+import { ArticleZipService } from './article-zip.service.js';
 import { ContentCategoriesService } from './content-categories.service.js';
 import {
   ArticlesAdminController,
@@ -29,6 +30,7 @@ import { FilesService } from './files.service.js';
     ContentCategoriesService,
     FilesService,
     ArticlesService,
+    ArticleZipService,
     OptionalSessionGuard,
   ],
   exports: [FilesService, ArticlesService, ContentCategoriesService],

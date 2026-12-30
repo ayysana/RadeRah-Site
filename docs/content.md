@@ -123,6 +123,15 @@ content is authored through the admin API/panel.
 
 ## Importing existing articles (Phase 9)
 
+Admins can select **بارگذاری ZIP** in the articles panel to create a draft from
+an archive containing one `metadata.json` and its referenced HTML and images.
+The archive may contain a single enclosing folder. Metadata requires `title`
+and may specify `slug`, `description`, `file` (defaults to `index.html`), and
+`cover`. Local PNG, JPEG, and WebP images are uploaded to article storage; SVG
+images and interactive scripts are not imported. The HTML is sanitized using
+the normal article rules. Review the draft and publish it from the panel.
+ZIP uploads are limited to 25 MiB compressed and 40 MiB uncompressed.
+
 The owner's existing articles do not need to be re-typed into the editor. Put
 one `.html` file per article in a folder and run:
 

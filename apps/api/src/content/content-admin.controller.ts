@@ -23,6 +23,7 @@ import { SessionGuard } from '../common/security/session.guard.js';
 import { Role, ContentStatus } from '../generated/prisma/enums.js';
 import type { UploadedFileLike } from '../common/file-signature.js';
 import { ArticlesService } from './articles.service.js';
+import { ArticleZipService } from './article-zip.service.js';
 import { ContentCategoriesService } from './content-categories.service.js';
 import { FilesService } from './files.service.js';
 import {
@@ -102,7 +103,7 @@ export class FilesAdminController {
 @UseGuards(SessionGuard, RolesGuard)
 @Roles(Role.EDITOR)
 export class ArticlesAdminController {
-  constructor(private readonly articles: ArticlesService) {}
+  constructor(private readonly articles: ArticlesService, private readonly articleZip: ArticleZipService) {}
 
   @Get()
   list(@Query() query: QueryAdminArticlesDto) {
@@ -120,6 +121,13 @@ export class ArticlesAdminController {
     @CurrentUser() user: CurrentUserType,
   ) {
     return this.articles.adminCreate(dto, user.id);
+  }
+
+  @Post('import-zip')
+  @Roles(Role.ADMIN)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
+  importZip(@UploadedFile() file: UploadedFileLike, @CurrentUser() user: CurrentUserType) {
+    return this.articleZip.import(file, user.id);
   }
 
   @Patch(':id')

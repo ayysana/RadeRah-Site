@@ -40,11 +40,14 @@ export default function Content() {
 /* -------------------------------- articles -------------------------------- */
 
 function Articles() {
+  const { user } = useStore();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<ApiAdminArticle | "new" | null>(null);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const zipRef = useRef<HTMLInputElement>(null);
   const { busy, run } = useAdminAction();
   useEffect(() => { const t = setTimeout(() => { setDebounced(search); setPage(1); }, 350); return () => clearTimeout(t); }, [search]);
   const q = useAdminQuery(() => admin.articles({ search: debounced, status, page, limit: 20 }), [debounced, status, page]);
@@ -60,7 +63,8 @@ function Articles() {
   };
 
   return (
-    <Card title="مقالات" action={<button onClick={() => setEditing("new")} className="btn-turq !py-2 text-sm"><IcPlus className="h-4 w-4" /> مقالهٔ جدید</button>}>
+    <Card title="مقالات" action={<div className="flex gap-2">{(user?.apiRole === "ADMIN" || user?.apiRole === "SUPERADMIN") && <><input ref={zipRef} type="file" accept=".zip,application/zip" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setImportWarnings([]); const result = await run(() => admin.importArticleZip(file), "مقاله به صورت پیش‌نویس ساخته شد."); if (result) { setImportWarnings(result.warnings); setStatus(""); setSearch(""); setDebounced(""); setPage(1); q.reload(); } }} /><button disabled={busy} onClick={() => zipRef.current?.click()} className="btn-ghost !py-2 text-sm">بارگذاری ZIP</button></>}<button onClick={() => setEditing("new")} className="btn-turq !py-2 text-sm"><IcPlus className="h-4 w-4" /> مقالهٔ جدید</button></div>}>
+      {importWarnings.length > 0 && <p role="status" className="mb-4 text-sm text-saff">{importWarnings.join(' ')}</p>}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="جستجوی عنوان…" />
         <Select label="وضعیت" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: "", label: "همهٔ وضعیت‌ها" }, { value: "DRAFT", label: "پیش‌نویس" }, { value: "PUBLISHED", label: "منتشرشده" }, { value: "ARCHIVED", label: "بایگانی" }]} />

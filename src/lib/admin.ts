@@ -693,6 +693,11 @@ export const admin = {
   publishArticle: (id: string) => request<ApiAdminArticle>(`/admin/articles/${encodeURIComponent(id)}/publish`, { method: "POST" }),
   archiveArticle: (id: string) => request<ApiAdminArticle>(`/admin/articles/${encodeURIComponent(id)}/archive`, { method: "POST" }),
   deleteArticle: (id: string) => request<{ ok: true }>(`/admin/articles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  importArticleZip: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestForm<{ article: ApiAdminArticle; warnings: string[] }>("/admin/articles/import-zip", form);
+  },
   uploadArticleImage: (file: File) => {
     const form = new FormData();
     form.append("image", file);
