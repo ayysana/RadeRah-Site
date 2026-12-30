@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import ArticleDetail from "./ArticleDetail";
@@ -22,7 +22,7 @@ describe("article detail", () => {
 
     expect(await screen.findByRole("heading", { name: "عنوان مقاله" })).toBeTruthy();
     expect(screen.getByText("متن مقاله")).toBeTruthy();
-    expect(document.title).toContain("عنوان مقاله");
+    await waitFor(() => expect(document.title).toContain("عنوان مقاله"));
   });
 
   it("shows the cover once and preserves its caption", async () => {

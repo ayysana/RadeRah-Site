@@ -6,11 +6,11 @@ import { expect, test } from "@playwright/test";
  * unknown route shows the real 404, and the SEO endpoints answer.
  */
 test.describe("public site (anonymous)", () => {
-  test("home page renders hero, countdown and main CTAs", async ({ page, isMobile }) => {
+  test("home page renders the engineering hero and navigation", async ({ page, isMobile }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle("رَدِ راه | مشاورهٔ کنکور، سمینار معرفی رشته و دوره‌های تخصصی");
-    await expect(page.getByRole("link", { name: "رزرو مشاورهٔ کنکور" }).first()).toBeVisible();
-    await expect(page.getByText("تا آزمون سراسری")).toBeVisible();
+    await expect(page).toHaveTitle("رَدِ راه | آموزش تخصصی مهندسی");
+    await expect(page.getByRole("heading", { name: "مسیر یادگیری تا دنیای صنعت" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "مشاهدهٔ دوره‌های تخصصی" })).toBeVisible();
 
     if (isMobile) {
       // موبایل: ناوبری با منوی همبرگری باز می‌شود.
@@ -22,13 +22,13 @@ test.describe("public site (anonymous)", () => {
     } else {
       // دسکتاپ: هر ۷ لینک ناوبری در هدر دیده می‌شود (پاورقی هم همان برچسب‌ها را دارد).
       const headerNav = page.locator("header nav a:visible");
-      for (const label of ["خانه", "کنکور و مشاوره", "معرفی رشته‌ها", "دوره‌ها", "فایل‌های آموزشی", "مقالات", "ارتباط با ما"]) {
+      for (const label of ["خانه", "معرفی رشته‌ها", "دوره‌ها", "فایل‌های آموزشی", "مقالات", "ارتباط با ما"]) {
         await expect(headerNav.filter({ hasText: label }).first()).toBeVisible();
       }
     }
   });
 
-  test("konkur page loads real consultants and their live schedule", async ({ page }) => {
+  test.skip("konkur page loads real consultants and their live schedule (currently unavailable)", async ({ page }) => {
     await page.goto("/#/konkur");
     await expect(page).toHaveTitle("مشاورهٔ کنکور با رتبه‌برترها | رَدِ راه");
     // مشاورها از API می‌آیند — کارت اول نام seed و رتبهٔ واقعی دارد.
@@ -39,24 +39,26 @@ test.describe("public site (anonymous)", () => {
     await expect(page.getByText("جای خالی").first()).toBeVisible({ timeout: 20_000 });
   });
 
-  test("seminars page lists seeded seminars and opens the detail", async ({ page }) => {
+  test("seminars page shows the coming soon message", async ({ page }) => {
     await page.goto("/#/seminars");
-    await expect(page).toHaveTitle("سمینارهای معرفی رشته | رَدِ راه");
-    // باز کردن سمینار از seed (مشخصات + سایدبار ثبت‌نام).
-    await page.locator('button:has-text("سمینار پزشکی")').first().click();
-    await expect(page.getByText("ظرفیت باقی‌مانده")).toBeVisible();
+    await expect(page).toHaveTitle("معرفی رشته‌ها | رَدِ راه");
+    await expect(page.getByRole("heading", { name: "معرفی رشته‌ها" })).toBeVisible();
+    await expect(page.getByText("به‌زودی", { exact: true })).toBeVisible();
   });
 
   test("courses / files / articles / contact pages all render", async ({ page }) => {
     await page.goto("/#/courses");
-    await expect(page).toHaveTitle("دوره‌های تخصصی کنکور | رَدِ راه");
-    await expect(page.getByText("دورهٔ جامع پزشکی و علوم پایه").first()).toBeVisible();
+    await expect(page).toHaveTitle("دوره‌های تخصصی مهندسی | رَدِ راه");
+    const course = page.getByRole("link", { name: /آشنایی با مبانی سیستم‌های الکتریکی خودرو/ });
+    await expect(course).toBeVisible();
+    await course.click();
+    await expect(page.getByRole("heading", { name: "آشنایی با مبانی سیستم‌های الکتریکی خودرو" })).toBeVisible();
 
     await page.goto("/#/files");
     await expect(page).toHaveTitle("جزوه‌ها و فایل‌های آموزشی | رَدِ راه");
 
     await page.goto("/#/articles");
-    await expect(page).toHaveTitle("مقالات آموزشی کنکور | رَدِ راه");
+    await expect(page).toHaveTitle("مجلهٔ آموزشی | رَدِ راه");
 
     await page.goto("/#/contact");
     await expect(page).toHaveTitle("تماس با ما | رَدِ راه");

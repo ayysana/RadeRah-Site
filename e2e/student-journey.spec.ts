@@ -23,7 +23,7 @@ test.describe("student journeys", () => {
     await page?.close();
   });
 
-  test("books a paid consultation through the gateway and sees it confirmed", async () => {
+  test.skip("books a paid consultation through the gateway and sees it confirmed (currently unavailable)", async () => {
     await page.goto("/#/konkur");
     // ۱) مشاور و ۲) زمان آزاد
     await page.locator("button", { hasText: "رتبهٔ" }).first().click();
@@ -46,7 +46,7 @@ test.describe("student journeys", () => {
     await expect(page.getByText("تأییدشده", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
   });
 
-  test("registers for the free seminar, then cancels it", async () => {
+  test.skip("registers for the free seminar, then cancels it (currently unavailable)", async () => {
     await page.goto("/#/seminars");
     await page.locator('button:has-text("سمینار پزشکی")').first().click();
     const register = page.getByRole("button", { name: "ثبت‌نام رایگان" });
