@@ -1,4 +1,4 @@
-import { defineConfig, env } from 'prisma/config';
+import { defineConfig } from 'prisma/config';
 
 // The Prisma 7 CLI does not auto-load .env files. Load apps/api/.env so
 // `db:generate` / `db:migrate` work when following the README (DATABASE_URL
@@ -15,9 +15,9 @@ export default defineConfig({
   // Prisma 7 no longer stores the connection URL inside schema.prisma.
   // The CLI (migrate / introspection) reads it from here, while the API
   // runtime passes a driver adapter to PrismaClient (see src/prisma).
-  datasource: {
-    url: env('DATABASE_URL'),
-  },
+  ...(process.env.DATABASE_URL
+    ? { datasource: { url: process.env.DATABASE_URL } }
+    : {}),
   migrations: {
     path: 'prisma/migrations',
   },
