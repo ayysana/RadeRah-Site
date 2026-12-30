@@ -131,7 +131,8 @@ and may specify `slug`, `description`, `file` (defaults to `index.html`), and
 supported SVG illustrations are converted to PNG. SVGs with external references
 or embedded active content are rejected. Interactive scripts are not imported. The HTML is sanitized using
 the normal article rules. Review the draft and publish it from the panel.
-The production API image includes an Arabic-script font for Persian text in SVGs.
+The production API image configures font discovery and includes Noto Sans
+Arabic for Persian text in SVGs.
 After changing the runtime fonts, replace existing articles from their ZIPs to
 regenerate previously converted images.
 To refresh an existing article, use **جایگزینی با ZIP** on that article. This

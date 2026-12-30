@@ -20,11 +20,12 @@ RUN pnpm --filter @raderah/api db:generate \
 
 # ---------- runtime ----------
 FROM ${NODE_IMAGE} AS runtime
-ENV NODE_ENV=production PORT=4000
+ENV NODE_ENV=production PORT=4000 FONTCONFIG_PATH=/etc/fonts FONTCONFIG_FILE=/etc/fonts/fonts.conf
 RUN apk add --no-cache fontconfig font-noto-arabic \
-    && fc-cache -f \
     && corepack enable && corepack prepare pnpm@12.31.0 --activate \
     && addgroup -S raderah && adduser -S -G raderah -h /app raderah
+COPY apps/api/fontconfig-raderah.conf /etc/fonts/conf.d/49-raderah.conf
+RUN fc-cache -f
 WORKDIR /app
 COPY --from=build --chown=raderah:raderah /app /app
 # The generated client's TS sources are not needed at runtime; the compiled
