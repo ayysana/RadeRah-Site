@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMeta } from "../lib/seo";
+
+const ApiCourseDetail = lazy(() => import("./Courses").then((module) => ({ default: module.CourseDetail })));
 
 const courses = [
   { slug: "automotive-electrical-fundamentals", branch: "برق", title: "آشنایی با مبانی سیستم‌های الکتریکی خودرو", instructor: "مهندس رمضانی", role: "کارشناس ارشد طراحی در ایران‌خودرو" },
@@ -36,6 +38,6 @@ export function EngineeringCourseDetail() {
   const { slug } = useParams();
   const course = courses.find((item) => item.slug === slug);
   useMeta({ title: course ? `${course.title} | رَدِ راه` : "دوره یافت نشد | رَدِ راه", description: course?.title ?? "دوره یافت نشد", path: `/courses/${slug ?? ""}` });
-  if (!course) return <main className="mx-auto max-w-4xl px-4 pb-24 pt-32"><h1 className="font-display text-3xl text-slate-100">دوره یافت نشد</h1><Link to="/courses" className="mt-5 inline-block text-turq">بازگشت به دوره‌ها</Link></main>;
+  if (!course) return <Suspense fallback={null}><ApiCourseDetail /></Suspense>;
   return <main className="mx-auto max-w-4xl px-4 pb-24 pt-32 sm:px-6"><Link to="/courses" className="text-sm font-bold text-turq">← همهٔ دوره‌ها</Link><p className="mt-8 text-sm font-bold text-saff">مهندسی {course.branch} · صنعت خودرو</p><h1 className="mt-3 font-display text-4xl leading-tight text-slate-50">{course.title}</h1><div className="mt-8 rounded-2xl border border-slate-800 bg-ink2/70 p-6"><dl className="space-y-4 text-sm leading-7 text-slate-300"><div><dt className="text-slate-500">مدت دوره</dt><dd>۴۰ ساعت</dd></div><div><dt className="text-slate-500">مدرس</dt><dd>{course.instructor}، {course.role}؛ از متخصصان ایپکو ایران‌خودرو</dd></div><div><dt className="text-slate-500">گواهی</dt><dd>گواهی معتبر از ایران‌خودرو</dd></div><div><dt className="text-slate-500">بستر برگزاری</dt><dd>RooMeet — لینک برگزاری به‌زودی اعلام می‌شود.</dd></div></dl><p className="mt-6 border-t border-slate-800 pt-5 text-sm leading-7 text-slate-400">زمان برگزاری، هزینه و جزئیات ثبت‌نام به‌زودی اعلام می‌شود.</p></div></main>;
 }
